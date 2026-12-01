@@ -15,6 +15,7 @@ import { type AcpFlavor, customAgentFlavor } from "./acp-flavor";
 import {
   type AgentClient,
   AgentProcessExitError,
+  type AgentProvider,
   CUSTOM_ACP_CONTEXT_COMPACTION,
   type DiagnosticOrigin,
   ProviderStoppedError,
@@ -131,7 +132,9 @@ function requiredCwd(params: unknown): string {
 
 export class CustomAcpAgentsClient extends EventEmitter<ClientEvents> implements AgentClient {
   readonly contextCompaction = CUSTOM_ACP_CONTEXT_COMPACTION;
-  readonly provider = "acp" as const;
+  /** The provider of the router: `acp` for the user's custom agents, or a built-in agent with one fixed command. */
+  readonly provider: AgentProvider;
+  /** Each child is an ACP client, which sends the memories and section-mates with the prompts. */
   readonly turnContext = true;
   readonly #source: CustomAgentSource;
   readonly #createChild: CustomAgentChildFactory;
@@ -156,8 +159,10 @@ export class CustomAcpAgentsClient extends EventEmitter<ClientEvents> implements
     resolve = resolveAgentCommand,
     history?: AcpHistoryPersistence,
     confined = false,
+    provider: AgentProvider = "acp",
   ) {
     super();
+    this.provider = provider;
     this.#source = source;
     this.#createChild = createChild;
     this.#resolve = resolve;

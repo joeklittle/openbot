@@ -46,6 +46,7 @@ export const OPENBOT_PLANS: readonly OpenBotPlan[] = [
   { provider: "copilot", name: "GitHub Copilot", plan: "Your GitHub Copilot plan." },
   { provider: "opencode", name: "OpenCode", plan: "Free models, or an OpenCode Go key." },
   { provider: "cline", name: "Cline", plan: "Your Cline account, or a Cline API key." },
+  { provider: "commandcode", name: "Command Code", plan: "Your Command Code plan." },
   { provider: "muse", name: "Muse Code", plan: "Your Meta account, or a Meta API key." },
   { provider: "pi", name: "Pi", plan: "Included with OpenBot. Sign in to a provider with /login in Pi." },
   { provider: "inception", name: "Inception", plan: "Mercury models, with an Inception API key." },
@@ -56,7 +57,7 @@ export const OPENBOT_PLANS: readonly OpenBotPlan[] = [
 export const OPENBOT_LANGUAGE_COUNT = APP_LANGUAGES.filter((language) => language !== "system").length;
 
 const OPENBOT_PLANS_TEXT =
-  "OpenBot runs the provider tools you already use, with the plans you already pay for: Codex with your ChatGPT plan, Claude Code with your Claude plan, Gemini with your Google AI Pro or Ultra plan, Grok CLI with your Grok account or an xAI API key, Cursor CLI with your Cursor plan or a Cursor API key, GitHub Copilot CLI with your Copilot plan, Cline with your Cline account, and Muse Code with your Meta account or a Meta API key. OpenCode runs free models, or your own model on any OpenAI-compatible server, also one on your computer. Pi runs the providers you sign in to with /login, and Inception's Mercury models run with an Inception API key. Any agent that speaks the Agent Client Protocol, such as Goose, Qwen Code or Oh My Pi, runs as a custom agent. You choose the provider, the model and the reasoning effort for each agent.";
+  "OpenBot runs the provider tools you already use, with the plans you already pay for: Codex with your ChatGPT plan, Claude Code with your Claude plan, Gemini with your Google AI Pro or Ultra plan, Grok CLI with your Grok account or an xAI API key, Cursor CLI with your Cursor plan or a Cursor API key, GitHub Copilot CLI with your Copilot plan, Cline with your Cline account, Command Code with your Command Code plan, and Muse Code with your Meta account or a Meta API key. OpenCode runs free models, or your own model on any OpenAI-compatible server, also one on your computer. Pi runs the providers you sign in to with /login, and Inception's Mercury models run with an Inception API key. Any agent that speaks the Agent Client Protocol, such as Goose, Qwen Code or Oh My Pi, runs as a custom agent. You choose the provider, the model and the reasoning effort for each agent.";
 
 const OPENBOT_MONTHLY_HOSTING = "Hosted servers start at €30 or $36 with monthly billing.";
 const OPENBOT_HOSTING_REGIONS =
