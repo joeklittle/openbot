@@ -57,7 +57,13 @@ Event format:
   Made by: <agent name>, <scan date>
   Status: CALCULATED BY AGENT - ATTORNEY TO VERIFY
 
-Do not delete events. Do not invite other people. Do not send emails about events.
+Outlook tools (Composio): use COMPOSIO_SEARCH_TOOLS to load them, then
+- OUTLOOK_SEARCH_EVENTS or OUTLOOK_GET_CALENDAR_VIEW to find existing events,
+- OUTLOOK_CALENDAR_CREATE_EVENT to make an event,
+- OUTLOOK_UPDATE_CALENDAR_EVENT to change an event.
+Do not use the tools marked "(Deprecated)".
+
+Do not delete or cancel events. Do not invite other people. Do not send emails about events.
 
 After the scan, post a summary in the matter chat: each event made or changed, with date, subject
 and rule, and each VERIFY item.
@@ -77,8 +83,8 @@ list the deadlines that you could not calendar.
 OpenBot has no built-in Outlook plugin. Use one of these:
 
 1. Composio plugin (OpenBot marketplace): install it, and sign in with the Microsoft account of
-   Joe Little's calendar when Composio shows the Outlook OAuth link. The agent then uses Composio's
-   Outlook calendar tools (search events, create event, update event).
+   Joe Little's calendar when Composio shows the Outlook OAuth link. The agent then uses the
+   Composio Outlook tools named in Part 1.
 2. Apple apps plugin (macOS only): if the Outlook calendar syncs to Apple Calendar on the Mac that
    runs OpenBot, the agent can write to that calendar. This works only when OpenBot runs on that
    Mac, not on a joined server.
@@ -90,6 +96,6 @@ turn it on for all matters.
 
 - Every event is a calculation by an agent. An attorney must check each deadline against the rule
   and the docket. Do not use these events as the only docket control.
-- Unconfirmed: I did not check the Composio Outlook tool names or the current rule periods on Lexis
-  in this session. Lexis (ego-browser) was not available here. The block above tells the agent to
+- Composio Outlook tool names: confirmed on docs.composio.dev/toolkits/outlook on 2026-12-05.
+- Unconfirmed: I did not check the current rule periods on Lexis in this session. Lexis (ego-browser) was not available here. The block above tells the agent to
   cite the rule it used so that you can verify it.
