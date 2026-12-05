@@ -223,6 +223,7 @@ export const FAILOVER_CAUSES: ReadonlySet<CauseCode> = new Set([
   "authentication",
   "network",
   "timeout",
+  "stalled",
   "empty_answer",
   "model_not_found",
   "invalid_request",
@@ -261,13 +262,14 @@ function isRefusedGeminiToken(provider: string | undefined, message: string): bo
   return provider === "antigravity" && GEMINI_INVALID_CREDENTIALS.test(message);
 }
 
-const CONTINUE_CAUSES: ReadonlySet<CauseCode> = new Set([
+export const CONTINUE_CAUSES: ReadonlySet<CauseCode> = new Set([
   "authentication",
   "billing",
   "provider_unavailable",
   "rate_limit",
   "network",
   "timeout",
+  "stalled",
 ]);
 const SENT_MESSAGE_NOTE_LIMIT = 10;
 const SENT_MESSAGE_TEXT_LIMIT = 500;
