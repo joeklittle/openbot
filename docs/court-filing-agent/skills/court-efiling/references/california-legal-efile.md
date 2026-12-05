@@ -30,7 +30,8 @@ after the first supervised filing.
    **REFRESH** so the case and the service contacts are current. New case: start a new case filing,
    and select the court location and the case category and type **(not confirmed)**.
 3. Check the court, the case number and the caption against the documents.
-4. Start a filing on the single-screen form. For each document:
+4. Start a filing. The vendor calls it a single-screen form with numbered sections. For each
+   document:
    - Upload the PDF.
    - Select the filing code or document type, from the court's list.
    - Write a "Document Description" that matches the title on the first page.
@@ -44,7 +45,7 @@ after the first supervised filing.
    shows "Service Recipient Invalid", use REFRESH on the case, and select the contacts again.
 8. Payment: select the saved payment account. Never type card data.
 9. Read the fee summary. This is the last screen before **Sign & File**. Stop here and send the
-   approval request.
+   approval request. To cancel, use "Save Draft".
 10. After approval, click **Sign & File** once.
 11. Save the Filing Id and the confirmation text. Set the record status to "submitted".
 
@@ -56,4 +57,5 @@ after the first supervised filing.
 - When rejected, the reason is in the same place. Set the status to "rejected" and report it. To
   correct, open the filing from Filing Status (it opens in edit mode), make the change and stop
   before **Sign & File** for a new approval.
-- Signed orders do not come back through e-filing. The court sends them by email or mail.
+- Signed orders often do not come back through e-filing. The court can send them by email or mail
+  **(not confirmed for each court)**.

@@ -5,18 +5,20 @@ Path: `filings/<YYYY-MM-DD>-<case-short-name>-<short-title>/record.md`
 ```
 # <short title>
 
-Status: <draft | submitted | accepted | rejected | filed | cancelled>
+Status: <draft | submitting | submitted | accepted | rejected | filed | cancelled>
+Approval request: <ID>
+Browser tab: <tab of this filing>
 Case: <case number>, <short caption>
 Court: <court>
 Site: <Legal e-File | CM/ECF>
 Filing ID: <Legal e-File Filing Id | CM/ECF document number>
 Submitted: <date and time shown on the confirmation>
-Approved by the user: <date and time of the approval message>
+Approved by the user: <"approve <ID>", date and time of the message>
 
 ## Documents
 
-| # | File | Document type or event | Pages |
-| - | ---- | ---------------------- | ----- |
+| # | File | SHA-256 | Document type or event | Pages |
+| - | ---- | ------- | ---------------------- | ----- |
 
 ## Service
 

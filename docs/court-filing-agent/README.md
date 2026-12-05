@@ -62,7 +62,7 @@ after each filing.
 In the agent, choose **New routine**:
 
 - Name: **Filing status check**
-- Schedule: each workday, for example 8:40 and 15:40.
+- Schedule: each workday at 15:40.
 - Task:
 
   > Run the status check of the `court-efiling` skill. Check each state filing with status
@@ -85,5 +85,6 @@ In the agent's chat, attach the PDFs and write the case, for example:
 > File these in Smith v. Acme. The motion is the lead document.
 
 The agent checks the files, opens the site, fills the filing and sends an approval request. Reply
-"approve" to file, or tell it what to change. It saves a record in `filings/` and tells you the
+"approve <ID>" with the ID of the request (for example `approve F-1205-01`) to
+file, or tell it what to change. It saves a record in `filings/` and tells you the
 filing ID.

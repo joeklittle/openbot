@@ -14,11 +14,12 @@ the first supervised filing in each district, and add a section for the district
   to sign in in ego lite, and to enter the code.
 - The filing is in the attorney's name. The login is the signature. The documents must already have
   the "/s/" signature.
-- Size limits differ by district (often 35 to 50 MB for each file) **(not confirmed)**. Read the
-  limit on the upload screen. If a file is too large, ask the user to split it into parts (for example
-  exhibits in separate attachments).
-- Fees (complaint, notice of appeal, pro hac vice) are paid through Pay.gov in the CM/ECF flow. Use
-  only a saved payment method. If Pay.gov asks for card data, ask the user to enter it.
+- Size limits differ by district (often 35 to 50 MB for each file) **(not confirmed)**. The
+  pre-flight check reports files over 35 MB. On the upload screen, read the district limit. If a file
+  is too large, ask the user to split it into parts (for example exhibits in separate attachments).
+- Fees (complaint, notice of appeal, pro hac vice) are paid through Pay.gov in the CM/ECF flow. The
+  Pay.gov pay button is a submit control (SKILL.md hard rule 1). List the payment in the approval
+  request. Use only a saved payment method. If Pay.gov asks for card data, ask the user to enter it.
 - Many districts require more than the e-filing for some documents, for example a proposed order
   sent to the judge's email, or a courtesy copy. Read the district's local rules and the judge's
   standing order when the case has a new judge, and add these steps to `cases.md`. Ask when you are
@@ -26,8 +27,8 @@ the first supervised filing in each district, and add a section for the district
 
 ## Steps
 
-1. Open the district's CM/ECF. Sign in (the user does it). Accept the redaction agreement screen only
-   if the user tells you to the first time; record the user's answer in `cases.md`.
+1. Open the district's CM/ECF. Sign in (the user does it). If a redaction agreement screen shows, it
+   is the attorney's statement: ask the user to check it in ego lite each time.
 2. Menu: **Civil** (or **Criminal**). Find the event: search the event list with a word from the
    document title (for example "motion to dismiss", "opposition", "declaration", "notice of
    appearance"). Pick the event that best matches. If two events fit, ask.
@@ -45,8 +46,9 @@ the first supervised filing in each district, and add a section for the district
 8. Stop on the screen with the warning "Pressing the NEXT button on this screen commits this
    transaction". Read the final docket text. Send the approval request.
 9. After approval, click **Next** once.
-10. Save the Notice of Electronic Filing (NEF) page text and the document number. Use the free look
-    link of the NEF to save a copy of the filed document. Set the record status to "filed".
+10. Save the Notice of Electronic Filing (NEF) page text and the document number. The NEF links give one free
+    look at each document. Use each link only once, to save the copy. Tell the user that the free
+    look is used. Set the record status to "filed".
 
 ## New case (complaint)
 
