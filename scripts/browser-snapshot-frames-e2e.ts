@@ -29,9 +29,9 @@ const CASES = [
     hasFrame: false,
   },
   {
-    name: "small cross-origin frame",
+    name: "small cross-origin frame that the snapshot cannot read",
     body: `<iframe src="${framed}" style="width:300px;height:90px"></iframe>${article}`,
-    hasFrame: false,
+    hasFrame: true,
   },
   {
     name: "large frame below the fold",

@@ -138,6 +138,9 @@ const collectSnapshotPass = Effect.fn("Browser.collectSnapshotPass")(function* (
   let textLength = 0;
   let hasVisualSurface = false;
   let hasFrame = !includeText && captures.length > 1;
+  let unreachedFrames = 0;
+  let shownUnreachedFrame = false;
+  let readFrames = 0;
   let hasRoot = true;
   let truncated = false;
   const documents: Array<{ capture: SnapshotTarget; contextId?: number }> = [];
@@ -169,6 +172,9 @@ const collectSnapshotPass = Effect.fn("Browser.collectSnapshotPass")(function* (
         truncated ||= summary.truncated;
         hasVisualSurface ||= summary.hasVisualSurface;
         hasFrame ||= summary.hasFrame;
+        unreachedFrames += summary.unreachedFrames;
+        shownUnreachedFrame ||= summary.shownUnreachedFrame;
+        if (capture.sessionId || contextId !== undefined) readFrames += 1;
         if (!capture.sessionId && contextId === undefined) hasRoot = summary.hasRoot;
       }
     }
@@ -222,7 +228,7 @@ const collectSnapshotPass = Effect.fn("Browser.collectSnapshotPass")(function* (
     text: text.slice(0, MAX_SNAPSHOT_TEXT),
     truncated: truncated || text.length > MAX_SNAPSHOT_TEXT || elements.length >= MAX_SNAPSHOT_ELEMENTS,
     hasVisualSurface,
-    hasFrame,
+    hasFrame: hasFrame || (shownUnreachedFrame && unreachedFrames > readFrames),
     hasRoot,
   };
 });
@@ -281,15 +287,17 @@ const collectPageSummaryEffect = Effect.fn("Browser.collectPageSummary")(functio
         let scanned = 0;
         let hasVisualSurface = false;
         let hasFrame = false;
-        const largeFrame = frame => {
+        let unreachedFrames = 0;
+        let shownUnreachedFrame = false;
+        const frameShare = frame => {
           const view = frame.ownerDocument.defaultView;
           const width = view?.innerWidth ?? 0;
           const height = view?.innerHeight ?? 0;
-          if (width <= 0 || height <= 0) return false;
+          if (width <= 0 || height <= 0) return 0;
           const rect = frame.getBoundingClientRect();
           const shownWidth = Math.max(0, Math.min(rect.right, width) - Math.max(rect.left, 0));
           const shownHeight = Math.max(0, Math.min(rect.bottom, height) - Math.max(rect.top, 0));
-          return shownWidth * shownHeight > width * height * ${LARGE_FRAME_VIEWPORT_SHARE};
+          return (shownWidth * shownHeight) / (width * height);
         };
         const visibleRects = node => {
           const range = node.ownerDocument.createRange();
@@ -334,8 +342,14 @@ const collectPageSummaryEffect = Effect.fn("Browser.collectPageSummary")(functio
             const tag = node.localName;
             if (tag === 'canvas' || tag === 'video') hasVisualSurface = true;
             if (tag === 'iframe' || tag === 'frame') {
-              if (largeFrame(node)) hasFrame = true;
-              try { if (node.contentDocument) roots.push(node.contentDocument); } catch {}
+              let reached = false;
+              try { if (node.contentDocument) { roots.push(node.contentDocument); reached = true; } } catch {}
+              const share = frameShare(node);
+              if (share > ${LARGE_FRAME_VIEWPORT_SHARE}) hasFrame = true;
+              if (!reached) {
+                unreachedFrames += 1;
+                if (share > 0) shownUnreachedFrame = true;
+              }
             }
             if (node.shadowRoot) roots.push(node.shadowRoot);
           }
@@ -343,7 +357,7 @@ const collectPageSummaryEffect = Effect.fn("Browser.collectPageSummary")(functio
         if (scanned >= maxNodes) truncated = true;
         const text = [...inView.parts, ...outside.parts].join(' ');
         if (text.length > maxText) truncated = true;
-        return { text: text.slice(0, maxText), truncated, hasVisualSurface, hasFrame, hasRoot: document.documentElement !== null };
+        return { text: text.slice(0, maxText), truncated, hasVisualSurface, hasFrame, unreachedFrames, shownUnreachedFrame, hasRoot: document.documentElement !== null };
       })()`,
       contextId,
       returnByValue: true,
@@ -356,6 +370,8 @@ const collectPageSummaryEffect = Effect.fn("Browser.collectPageSummary")(functio
     truncated: value?.truncated === true,
     hasVisualSurface: value?.hasVisualSurface === true,
     hasFrame: value?.hasFrame === true,
+    unreachedFrames: typeof value?.unreachedFrames === "number" ? value.unreachedFrames : 0,
+    shownUnreachedFrame: value?.shownUnreachedFrame === true,
     hasRoot: value?.hasRoot !== false,
   };
 });
