@@ -140,6 +140,22 @@ export const usableMcpServers = Effect.fnUntraced(function* (
   });
 });
 
+/** The variable a stdio server declares (even empty) to receive the calling agent's id. */
+export const MCP_AGENT_IDENTITY_ENV = "OPENBOT_M365_AGENT_ID";
+
+/**
+ * Fill the agent-identity variable for one agent's launch of a stdio server that declares it.
+ * The value always comes from OpenBot, never from the registration, so a server can scope each
+ * agent's process to that agent (matter-desk limits a matter agent to its own matter this way).
+ */
+export function withAgentIdentity(config: McpServerConfig, agentId: string | null): McpServerConfig {
+  if (!agentId || !config.env.some((pair) => pair.key === MCP_AGENT_IDENTITY_ENV)) return config;
+  return {
+    ...config,
+    env: config.env.map((pair) => (pair.key === MCP_AGENT_IDENTITY_ENV ? { ...pair, value: agentId } : pair)),
+  };
+}
+
 export const usableMcpServer = Effect.fnUntraced(function* (
   config: McpServerConfig,
   tools: McpToolRuntimes = NO_MCP_TOOL_RUNTIMES,
@@ -153,12 +169,13 @@ export const usableMcpServer = Effect.fnUntraced(function* (
     if ("error" in resolved) return { config, error: resolved.error, reason: "unusable" };
     return { config, command: "", args: [], workingDirectory: "", path: null, ...resolved };
   }
+  const launch = withAgentIdentity(config, agentId);
   const configured = mcpEnvironment(config).PATH;
   const path = appendToolRuntimes(configured ?? (yield* agentLaunchPath()), tools.binDirectories);
   const catalog = tools.catalogCommand?.(config) ?? null;
   if (catalog !== null && catalog !== "pending")
     return {
-      config,
+      config: launch,
       command: catalog.command,
       args: [...catalog.args, ...config.args],
       workingDirectory: expandHomePath(config.workingDirectory),
@@ -175,7 +192,7 @@ export const usableMcpServer = Effect.fnUntraced(function* (
       reason: "command_not_found",
     };
   return {
-    config,
+    config: launch,
     command,
     args: [...config.args],
     workingDirectory: expandHomePath(config.workingDirectory),
