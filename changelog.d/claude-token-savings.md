@@ -18,3 +18,4 @@
 - `list_routines`, `list_tables` and `list_channels` leave out fields that the agent already knows or that are empty: the agent id and save times of a routine, an empty webhook list, a null table owner, and a channel title that repeats the name.
 - Browser snapshots and action results leave out loading, truncated, focus, diagnostics and actions when they are at their default value.
 - Memory update blocks no longer repeat the memory rules and the byte limit of the full block, and the home skill list gives the skills folder once instead of a path on each skill.
+- A Codex session continues when you edit the AGENTS.md file that Codex reads by itself. Codex reads the new text on the next turn, so OpenBot does not start a new session with a handoff.

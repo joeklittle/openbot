@@ -84,6 +84,7 @@ import { isArchivedThreadError, isMissingProviderSessionError, providerLabel } f
 import { toolCatalogNames, visibleDynamicTools } from "./tool-catalog";
 import {
   AGENT_INSTRUCTIONS_FILE_BYTES,
+  fingerprintInstructionsText,
   missingInstructionFileNames,
   type PromptInstructionsFile,
   promptInstructionsFile,
@@ -975,7 +976,9 @@ export class ThreadLifecycle {
     proxy: string | null,
     instructionsFile: InstructionsFileInPrompt,
     legacySection: SectionTeammates | null = null,
+    legacyInstructions = false,
   ): string {
+    const instructionsText = fingerprintInstructionsText(instructionsFile, legacyInstructions);
     const folders = existingAgentFolders(agent);
     const excluded = workspaceExcludedFolders(agent);
     const catalogCommands = configs.flatMap((config) => {
@@ -1006,7 +1009,7 @@ export class ThreadLifecycle {
           ...(legacySection ? [legacySection.members.map((member) => member.id).sort()] : []),
           ...(proxy ? [proxy] : []),
           ...(instructionsFile.fileName === "AGENTS.md" ? [] : [["instructions-file", instructionsFile.fileName]]),
-          ...(instructionsFile.found?.text ? [["instructions", instructionsFile.found.text]] : []),
+          ...(instructionsText ? [["instructions", instructionsText]] : []),
           ...(catalogCommands.length > 0 ? [["catalog-commands", ...catalogCommands]] : []),
           ...(agentComputerUseEnabled(agent) ? [] : ["codex-computer-use-off"]),
           ...(agentMemoryEnabled(agent) ? [] : ["memory-off"]),
@@ -1184,27 +1187,30 @@ export class ThreadLifecycle {
     const storedFingerprint = newline < 0 ? stored.success : stored.success.slice(0, newline);
     const matches = (sessionApprovals: CodexToolApprovals, sections: readonly (SectionTeammates | null)[]) =>
       threadStep(() =>
-        sections.some(
-          (legacySection) =>
-            storedFingerprint ===
-            this.toolFingerprint(
-              agent,
-              configs,
-              own,
-              sessionApprovals,
-              toolRuntimes,
-              environment,
-              proxy,
-              instructionsFile,
-              legacySection,
-            ),
+        sections.some((legacySection) =>
+          [false, true].some(
+            (legacyInstructions) =>
+              storedFingerprint ===
+              this.toolFingerprint(
+                agent,
+                configs,
+                own,
+                sessionApprovals,
+                toolRuntimes,
+                environment,
+                proxy,
+                instructionsFile,
+                legacySection,
+                legacyInstructions,
+              ),
+          ),
         ),
       );
     const fingerprint = yield* threadStep(() =>
       this.toolFingerprint(agent, configs, own, approvals, toolRuntimes, environment, proxy, instructionsFile),
     );
     if (storedFingerprint === fingerprint) return true;
-    if (section && (yield* matches(approvals, [section]))) {
+    if (yield* matches(approvals, section ? [null, section] : [null])) {
       yield* this.#writeToolManifest(sessionId, fingerprint, approvals);
       return true;
     }

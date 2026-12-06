@@ -26,6 +26,7 @@ const TEAMMATES = "<openbot_section_teammates>";
 const SAVED_LOGINS = "<openbot_saved_logins>";
 const LOGIN_RULE = "before request_takeover for a signed-out site, call openbot_browser.list_logins";
 const CHANGED_MARKER = "MARKER-CHANGED-MEMORY";
+const AGENTS_RULE = "MARKER-CHANGED-AGENTS-FILE";
 
 interface ResponsesRequest {
   instructions?: string;
@@ -63,6 +64,7 @@ interface Step {
   estimatedCachedTokens: number;
   changedMemoryReachedModel: boolean;
   loginRuleReachedModel: boolean;
+  agentsRuleReachedModel: boolean;
   savedLoginBlocks: number;
   fullMemoryBlocks: number;
   memoryUpdateBlocks: number;
@@ -334,6 +336,7 @@ class Session {
       estimatedCachedTokens: Math.floor(cached / 4),
       changedMemoryReachedModel: request.prompt.includes(CHANGED_MARKER),
       loginRuleReachedModel: request.prompt.includes(LOGIN_RULE),
+      agentsRuleReachedModel: request.prompt.includes(AGENTS_RULE),
       savedLoginBlocks: count(request.userTexts, SAVED_LOGINS),
       fullMemoryBlocks: count(request.userTexts, MEMORY_FULL),
       memoryUpdateBlocks: count(request.userTexts, MEMORY_UPDATE),
@@ -396,12 +399,14 @@ try {
         "",
       ].join(NL),
     );
+    await writeFile(join(home, "AGENTS.md"), `Reply briefly.${NL}`);
     const session = new Session(cli.executable, home, model);
     sessions.push(session);
     const inTurns = name === "after";
     await session.open();
     await session.start(instructionParams(MEMORIES, inTurns));
     await session.turn("turn 1", "What is on my list today?");
+    await writeFile(join(home, "AGENTS.md"), `Reply briefly. ${AGENTS_RULE}${NL}`);
     await session.turn("turn 2", "And tomorrow?");
     await session.resume(instructionParams(CHANGED_MEMORIES, inTurns, true));
     await session.turn("turn 3, after a memory change", "When is the weekly review?");
@@ -426,6 +431,9 @@ try {
   const [b1, b2, b3, b4] = before;
   const [a1, a2, a3, a4, a5] = after;
   assert(b1 && b2 && b3 && b4 && a1 && a2 && a3 && a4 && a5, "A step is missing.");
+  assert.equal(b1.agentsRuleReachedModel, false);
+  assert.equal(b2.agentsRuleReachedModel, true, "Codex no longer reads an edited AGENTS.md on the next turn.");
+  assert.equal(b2.newSession, false);
   assert.equal(b3.changedMemoryReachedModel, false, "Codex now reads the instructions of thread/resume.");
   assert.equal(b4.newSession, true, "The new session kept the prompt cache key.");
   assert.equal(b4.changedMemoryReachedModel, true);

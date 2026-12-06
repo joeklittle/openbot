@@ -165,3 +165,10 @@ export const promptInstructionsFile = Effect.fn("WorkspaceInstructions.prompt")(
     readByCli: yield* cliReadsFile(workspace, found.value, cliReads),
   } satisfies PromptInstructionsFile;
 });
+
+export function fingerprintInstructionsText(
+  instructions: { found: PromptInstructionsFile | null; file: PromptInstructionsFile | null },
+  legacy = false,
+): string | null {
+  return (legacy ? instructions.found?.text : instructions.file?.text) || null;
+}
