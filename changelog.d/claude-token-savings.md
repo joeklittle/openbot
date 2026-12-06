@@ -13,3 +13,4 @@
 - Results from MCP tools are cut at 40,000 characters per item, with a note on how to read more. Audio and binary resource data is replaced by its size.
 - Browser snapshots give each embedded frame's URL once in a frames list, instead of on every element in the frame.
 - `channel_history` sends each message once, without a copy of the channel, and leaves out message and task fields that are at their default value.
+- Codex main sessions turn off Codex's own memory feature, so a user config that turns it on no longer adds Codex memory calls beside OpenBot's memory.
