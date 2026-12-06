@@ -26,6 +26,7 @@ import { automationRunCommand } from "../automation-command";
 import type { HomeSkill } from "../home-skills";
 import { PASSWORD_MANAGER_BRAND_NAMES } from "../password-vault";
 import { COMPUTER_USE_GUIDE_URI, piComputerUseGuideStep } from "../pi-mcp-names";
+import { INSTRUCTIONS_UPDATE_TAG } from "./instructions-update";
 import { ROUTINE_NO_UPDATE_MARKER, ROUTINE_NO_UPDATE_TOOL } from "./routine-quiet-runs";
 import type { PromptInstructionsFile } from "./workspace-instructions";
 import { existingAgentFolders, workspaceExcludedFolders } from "./workspace-sandbox";
@@ -371,12 +372,13 @@ export function isTurnContextBlock(text: string): boolean {
     STEER_NOTE_START,
     BACKGROUND_WAKE_START,
     SESSION_RELOAD_START,
+    `<${INSTRUCTIONS_UPDATE_TAG}>`,
   ].some((start) => text.startsWith(`${start}\n`));
 }
 
 export function withoutTurnContext(text: string): string {
   return text.replace(
-    /^(?:<(openbot_saved_memories|openbot_saved_memories_update|openbot_section_teammates|openbot_agent_instructions|openbot_saved_logins|openbot_turn_style|openbot_steer|openbot_background_wake|openbot_session_reload)>\n[\s\S]*?\n<\/\1>\n*)+/u,
+    /^(?:<(openbot_saved_memories|openbot_saved_memories_update|openbot_section_teammates|openbot_agent_instructions|openbot_saved_logins|openbot_turn_style|openbot_steer|openbot_background_wake|openbot_session_reload|openbot_instructions_update)>\n[\s\S]*?\n<\/\1>\n*)+/u,
     "",
   );
 }

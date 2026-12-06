@@ -14,6 +14,12 @@ type Mode = (typeof MODES)[number];
 
 const INSTRUCTIONS = "You are a teammate in OpenBot. Memory: the user likes short answers.";
 const CHANGED = `${INSTRUCTIONS} Memory: the user works in Kraków.`;
+const RULES = Array.from(
+  { length: 12 },
+  (_, index) => `Rule ${index + 1}: keep each answer clear and check the facts before you answer the user.`,
+);
+const LONG = [CHANGED, ...RULES].join("\n");
+const LONG_EDITED = [CHANGED, ...RULES.slice(0, 5), "Rule 6: answer in Polish.", ...RULES.slice(6)].join("\n");
 
 interface Prompt {
   sessionId: string;
@@ -106,8 +112,18 @@ try {
     await turn("compaction-update", false);
     await turn("six", true);
     await turn("fail-now", false);
-    await turn("seven", true);
+    await turn("seven", false);
     await turn("eight", false);
+    await runCauseEffect(client.request("thread/resume", { threadId: thread, ...threadParams(model, LONG) }, (v) => v));
+    await turn("fail-now-with-instructions", true);
+    await turn("eleven", true);
+    await turn("fail-after-reply", false);
+    await turn("twelve", false);
+    await runCauseEffect(
+      client.request("thread/resume", { threadId: thread, ...threadParams(model, LONG_EDITED) }, (v) => v),
+    );
+    await turn("thirteen", false);
+    await turn("fourteen", false);
     await runCauseEffect(client.stop());
     client = open();
     await runCauseEffect(
@@ -120,11 +136,19 @@ try {
     const prompts = await readJsonl<Prompt>(join(root, "context.jsonl"));
     report.agents.context = { steps, prompts };
     check("context", steps, prompts);
-    assert.equal(
-      steps.find((step) => step.text === "fail-now")?.status,
-      "failed",
-      "context: the failing prompt fails.",
+    for (const failing of ["fail-now", "fail-now-with-instructions", "fail-after-reply"])
+      assert.equal(steps.find((step) => step.text === failing)?.status, "failed", `context: "${failing}" fails.`);
+    const contextOf = (text: string) => prompts.find((prompt) => prompt.text === text)?.context ?? [];
+    const [update = "", ...others] = contextOf("thirteen");
+    assert.equal(others.length, 0, "context: a small change sends one update block.");
+    assert.ok(update.startsWith("<openbot_instructions_update>"), "context: a small change sends an update block.");
+    assert.ok(
+      update.includes("Rule 6: answer in Polish.") &&
+        update.includes(RULES[5] ?? "") &&
+        !update.includes(RULES[0] ?? ""),
+      "context: the update has only the changed part.",
     );
+    assert.deepEqual(contextOf("fourteen"), [], "context: the update is sent once.");
     const one = prompts.find((prompt) => prompt.text === "one");
     assert.ok(one?.instructionsText?.includes(INSTRUCTIONS), "context: the first prompt has the instructions.");
     assert.ok(

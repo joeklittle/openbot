@@ -61,6 +61,7 @@ import {
 } from "./agent/developer-instructions";
 import type { GeneratedMediaKind } from "./agent/image-generation";
 import type { ImageFitter } from "./agent/image-reader";
+import { developerInstructionsUpdate } from "./agent/instructions-update";
 import { acpPlanSteps, PLAN_UPDATED_METHOD } from "./agent/plan-updates";
 import { elicitationFieldQuestions, elicitationValue } from "./agent/prompts";
 import {
@@ -247,6 +248,9 @@ interface AcpTurn {
   thought: string;
   thoughtStarted: boolean;
   receivedOutput: boolean;
+  agentReplied: boolean;
+  carriedInstructions: boolean;
+  carriedTurnContext: boolean;
   reasoned: boolean;
   showedPlanOrCompaction: boolean;
   interruptedAnswer: string | null;
@@ -2596,14 +2600,22 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     thread.promptsSinceInstructions += 1;
     const first = blocks[0];
     const command = first?.type === "text" && SLASH_COMMAND.test(first.text);
+    const instructions = !command && thread.developerInstructions ? thread.developerInstructions : null;
+    const refresh = thread.contextUsed === null && thread.promptsSinceInstructions > ACP_INSTRUCTIONS_REFRESH_PROMPTS;
+    const instructionsUpdate =
+      instructions && !refresh && thread.instructionsSent !== null && thread.instructionsSent !== instructions
+        ? developerInstructionsUpdate(thread.instructionsSent, instructions)
+        : null;
     const sendInstructions =
-      !command &&
-      thread.developerInstructions &&
-      (thread.instructionsSent !== thread.developerInstructions ||
-        (thread.contextUsed === null && thread.promptsSinceInstructions > ACP_INSTRUCTIONS_REFRESH_PROMPTS));
+      instructions !== null && instructionsUpdate === null && (thread.instructionsSent !== instructions || refresh);
     if (sendInstructions) this.#turnContext.resend(thread.id);
-    blocks.unshift(...this.#turnContext.take(thread.id, command).map((text) => ({ type: "text" as const, text })));
+    const turnContext = this.#turnContext.take(thread.id, command);
+    blocks.unshift(...turnContext.map((text) => ({ type: "text" as const, text })));
     if (!command && idleStoppedSessions.delete(thread.id)) blocks.unshift({ type: "text", text: SESSION_RELOAD_NOTE });
+    if (instructionsUpdate !== null) {
+      blocks.unshift({ type: "text", text: instructionsUpdate });
+      thread.instructionsSent = instructions;
+    }
     if (sendInstructions) {
       blocks.unshift({
         type: "text",
@@ -2617,6 +2629,8 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       unprompted: false,
       answerOptional: isRecord(params) && params.answerOptional === true,
     });
+    turn.carriedInstructions = sendInstructions || instructionsUpdate !== null;
+    turn.carriedTurnContext = turnContext.length > 0;
     turn.task = yield* Effect.forkIn(this.#consumePrompt(thread, turn, blocks, params), this.#scope, {
       startImmediately: true,
     });
@@ -2685,6 +2699,9 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       thought: "",
       thoughtStarted: false,
       receivedOutput: false,
+      agentReplied: false,
+      carriedInstructions: false,
+      carriedTurnContext: false,
       reasoned: false,
       showedPlanOrCompaction: false,
       interruptedAnswer: null,
@@ -3779,6 +3796,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       }
       if ((update.content.text.trim() || released.trim()) && !held) {
         turn.receivedOutput = true;
+        turn.agentReplied = true;
         turn.interruptedAnswer = null;
         if (turn.stallCancel) turn.stallCancel = "answered";
       }
@@ -3802,12 +3820,16 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       return;
     }
     if (update.sessionUpdate === "agent_thought_chunk" && update.content.type === "text") {
-      if (update.content.text.trim()) turn.reasoned = true;
+      if (update.content.text.trim()) {
+        turn.reasoned = true;
+        turn.agentReplied = true;
+      }
       this.#appendThought(thread, turn, update.content.text);
       return;
     }
     if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
       turn.receivedOutput = true;
+      turn.agentReplied = true;
       if (update.sessionUpdate === "tool_call") {
         this.#completeThought(thread, turn);
         this.#completeMessage(thread, turn, "commentary");
@@ -4557,14 +4579,12 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     turn.completing = true;
     endAnswerWait(turn);
     if (this.#flavor.childSessionUpdates) yield* Effect.promise(() => new Promise<void>((next) => setImmediate(next)));
-    if (status === "failed") {
-      thread.instructionsSent = null;
-      this.#turnContext.resend(thread.id);
-    }
+    const sessionLost = status === "failed" && (turn.sessionLost || isSessionNotFound(error, thread.id, this.#flavor));
+    const promptMaybeLost = status === "failed" && !turn.agentReplied;
+    if (sessionLost || (promptMaybeLost && turn.carriedInstructions)) thread.instructionsSent = null;
+    if (sessionLost || (promptMaybeLost && turn.carriedTurnContext)) this.#turnContext.resend(thread.id);
     if (status !== "completed") thread.backgroundSkipUntil = Date.now() + ACP_STOPPED_OUTPUT_MS;
-    if (status === "failed" && (turn.sessionLost || isSessionNotFound(error, thread.id, this.#flavor))) {
-      this.#forgetMissingSession(thread.id);
-    }
+    if (sessionLost) this.#forgetMissingSession(thread.id);
     this.#completeThought(thread, turn);
     const workRuns =
       this.#flavor.wakesAfterPromptEnds === true &&

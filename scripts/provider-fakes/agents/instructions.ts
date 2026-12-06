@@ -29,6 +29,11 @@ serveFakeAcpAgent({
     const context = rest.filter((block) => block.startsWith("<openbot_"));
     const text = rest.filter((block) => !block.startsWith("<openbot_")).join("");
     logEntry({ sessionId, instructions, instructionsText: instructions ? first : null, context, text });
+    if (text.includes("fail-after-reply")) {
+      peer.say(sessionId, "OK");
+      peer.fail(request, { code: -32603, message: "Internal error", data: "the model failed" });
+      return;
+    }
     if (text.includes("fail-now")) {
       peer.fail(request, { code: -32603, message: "Internal error", data: "the model failed" });
       return;
