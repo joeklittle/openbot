@@ -7,6 +7,8 @@ import { Effect, Schema, Semaphore } from "effect";
 import {
   AGENT_DATABASE_LIMITS,
   AGENT_DATABASE_METADATA_TABLE,
+  AGENT_QUERY_LIMITS,
+  type AgentDatabaseLimits,
   type AgentDatabaseParameter,
   type AgentDatabaseRows,
   type AgentDatabaseStatement,
@@ -108,7 +110,7 @@ export class AgentTables {
     > {
       const checked = yield* this.#prepare(sql, "read");
       if (!checked.ok) return checked;
-      const result = yield* this.#send({ mode: "read", sql: checked.value, parameters });
+      const result = yield* this.#send({ mode: "read", sql: checked.value, parameters, limits: AGENT_QUERY_LIMITS });
       if (!result.ok) return { ok: false, message: result.message };
       const { columns, rows, truncated } = result.value;
       return { ok: true, value: { columns, rows, truncated } };
@@ -354,6 +356,7 @@ export class AgentTables {
     parameters?: AgentDatabaseParameter[];
     protectedTables?: string[];
     provision?: boolean;
+    limits?: AgentDatabaseLimits;
   }): Effect.Effect<AgentDatabaseCheck<AgentDatabaseRows>, AgentTablesError> {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<
       AgentDatabaseCheck<AgentDatabaseRows>,
@@ -367,7 +370,7 @@ export class AgentTables {
         protectedTables: request.protectedTables ?? [],
         sql: request.sql,
         parameters: request.parameters ?? [],
-        limits: AGENT_DATABASE_LIMITS,
+        limits: request.limits ?? AGENT_DATABASE_LIMITS,
       };
       let outcome = yield* this.#supervisor.send(statement);
       if (!outcome.ok && outcome.failure.kind === "missing" && !statement.provision) {

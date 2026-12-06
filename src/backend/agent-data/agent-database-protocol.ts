@@ -80,6 +80,14 @@ export const AGENT_DATABASE_LIMITS = {
   busyTimeoutMs: 2_000,
 } as const;
 
+export const AGENT_QUERY_LIMITS: AgentDatabaseLimits = {
+  maxRows: AGENT_DATABASE_LIMITS.maxRows,
+  maxResultBytes: 28_000,
+  maxCellChars: 500,
+  maxPageCount: AGENT_DATABASE_LIMITS.maxPageCount,
+  busyTimeoutMs: AGENT_DATABASE_LIMITS.busyTimeoutMs,
+};
+
 export const AGENT_DATABASE_SCHEMA_VERSION = 1;
 
 export const AGENT_DATABASE_METADATA_TABLE = "openbot_metadata";

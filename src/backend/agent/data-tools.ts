@@ -1,7 +1,7 @@
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import { Effect } from "effect";
 import { z } from "zod";
-import { AGENT_DATABASE_LIMITS } from "../agent-data/agent-database-protocol";
+import { AGENT_DATABASE_LIMITS, AGENT_QUERY_LIMITS } from "../agent-data/agent-database-protocol";
 import { checkAgentParameters } from "../agent-data/agent-database-rules";
 import type { AgentDatabaseQueryResult, AgentTables } from "../agent-data/agent-tables";
 import { openBotToolFailure, openBotToolResult } from "./routine-tools";
@@ -78,12 +78,26 @@ export const handleDataTool = Effect.fn("DataTools.handle")(function* (
   }
 });
 
-function readResult(
+const CUT_CELL_NOTE = `A text value that ends with … was cut at ${AGENT_QUERY_LIMITS.maxCellChars} characters. Read the rest with substr(column, ${AGENT_QUERY_LIMITS.maxCellChars + 1}, ${AGENT_QUERY_LIMITS.maxCellChars}).`;
+
+function hasCutCell(result: AgentDatabaseQueryResult): boolean {
+  return result.rows.some((row) =>
+    row.some(
+      (cell) => typeof cell === "string" && cell.length === AGENT_QUERY_LIMITS.maxCellChars + 1 && cell.endsWith("…"),
+    ),
+  );
+}
+
+export function readResult(
   result: AgentDatabaseQueryResult,
 ): AgentDatabaseQueryResult | (AgentDatabaseQueryResult & { note: string }) {
-  if (!result.truncated) return result;
-  return {
-    ...result,
-    note: `This answer stops at the first ${AGENT_DATABASE_LIMITS.maxRows} rows. Count with SELECT count(*), or narrow the query with WHERE, LIMIT, and OFFSET.`,
-  };
+  const notes = [
+    ...(result.truncated
+      ? [
+          `This answer stops at the first ${result.rows.length} rows. Count with SELECT count(*), select fewer columns, or narrow the query with WHERE, LIMIT, and OFFSET.`,
+        ]
+      : []),
+    ...(hasCutCell(result) ? [CUT_CELL_NOTE] : []),
+  ];
+  return notes.length === 0 ? result : { ...result, note: notes.join(" ") };
 }

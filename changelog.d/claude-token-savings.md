@@ -8,3 +8,4 @@
 - Notes that continue an unfinished request are shorter: they state the approval and stop rule once and no longer repeat the language rule.
 - A saved memory that is not essential no longer makes agents with turn context resend their memory block.
 - The browser `list_tabs` and `status` tools send each tab with only its id, title, URL and chat, plus the fields that are not at their default value.
+- `query_data` answers are at most about 28 KB, and each text value is cut at 500 characters. A note tells the agent how many rows came back and how to read the rest of a cut value.

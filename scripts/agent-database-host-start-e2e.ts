@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Effect } from "effect";
+import { handleDataTool } from "../src/backend/agent/data-tools";
 import {
   AGENT_DATABASE_LIMITS,
   type AgentDatabaseHostMessage,
@@ -47,6 +48,7 @@ interface Report {
   prewarm?: Case;
   repeatedFailure?: { failures: string[]; starts: number; reasons: string[]; recovered: string[] };
   triggers?: TriggerStep[];
+  readBudget?: { rows: number; bytes: number; longestCell: number; note: string };
   failure?: string;
 }
 
@@ -290,6 +292,45 @@ try {
     assert.ok(listed.ok, "the tables could not be listed");
     const owner = listed.value.find((table) => table.name === "b_table")?.ownerAgentId;
     assert.equal(owner, "B", "a trigger in OpenBot's own DROP TABLE reassigned the owner of another agent's table");
+
+    assert.equal(await execute("A", "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)"), "ok");
+    assert.equal(
+      await execute(
+        "A",
+        "INSERT INTO notes (body) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200) SELECT printf('%03d:', i) || replace(hex(zeroblob(400)), '00', 'ab') FROM n",
+      ),
+      "ok",
+    );
+    const read = await Effect.runPromise(
+      handleDataTool("query_data", { sql: "SELECT id, body FROM notes" }, "B", tables),
+    );
+    const readText = read?.contentItems[0]?.type === "inputText" ? read.contentItems[0].text : "";
+    const answer: { rows: [number, string][]; truncated: boolean; note?: string; changes?: number } =
+      JSON.parse(readText);
+    const longestCell = Math.max(...answer.rows.map(([, body]) => body.length));
+    report.readBudget = {
+      rows: answer.rows.length,
+      bytes: readText.length,
+      longestCell,
+      note: answer.note ?? "",
+    };
+    assert.equal(read?.success, true, "query_data failed");
+    assert.equal(longestCell, 501, "a long cell was not cut at 500 characters");
+    assert.ok(answer.truncated && answer.rows.length < 200, "the read budget did not stop the rows");
+    assert.ok(readText.length < 32_000, "the answer is larger than the agent read budget");
+    assert.equal(answer.changes, undefined, "a read sent the change count");
+    assert.match(answer.note ?? "", new RegExp(`stops at the first ${answer.rows.length} rows`));
+    assert.match(answer.note ?? "", /substr\(column, 501, 500\)/);
+    const rest = await Effect.runPromise(
+      handleDataTool(
+        "query_data",
+        { sql: "SELECT substr(body, 501, 500) FROM notes WHERE id = ?", params: [7] },
+        "B",
+        tables,
+      ),
+    );
+    const restText = rest?.contentItems[0]?.type === "inputText" ? rest.contentItems[0].text : "";
+    assert.match(restText, /"abab/, "the rest of a cut cell could not be read");
   } finally {
     tables.dispose();
   }
