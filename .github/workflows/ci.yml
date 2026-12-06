@@ -1277,6 +1277,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bun run test:acp-instructions-once
 
+      - name: Run the browser snapshot frames E2E test
+        if: ${{ !cancelled() }}
+        run: bun run test:browser-snapshot-frames
+
       - name: Run the ACP audio input E2E test
         if: ${{ !cancelled() }}
         run: bun run test:acp-audio-input
@@ -1386,6 +1390,7 @@ jobs:
             .openbot-build/agent-database-host-start-e2e/
             .openbot-build/versioned-json-stores-e2e/
             .openbot-build/acp-instructions-once-e2e/
+            .openbot-build/browser-snapshot-frames-e2e/
             .openbot-build/acp-audio-input-e2e/
             .openbot-build/antigravity-steer-e2e/
             .openbot-build/devin-steer-e2e/

@@ -32,6 +32,7 @@ const MAX_CANDIDATE_ITEM_TEXT = 200;
 const MAX_CANDIDATE_PEERS = 500;
 const MAX_SNAPSHOT_ELEMENT_VALUE = 2_000;
 const MAX_FRAME_DOCUMENTS = 12;
+const LARGE_FRAME_VIEWPORT_SHARE = 0.15;
 const MAX_SERIALIZED_SNAPSHOT_BYTES = 128 * 1024;
 type HiddenSubtreeRule = "strict" | "drawn" | "drawn-usable";
 
@@ -136,7 +137,7 @@ const collectSnapshotPass = Effect.fn("Browser.collectSnapshotPass")(function* (
   const textParts: string[] = [];
   let textLength = 0;
   let hasVisualSurface = false;
-  let hasFrame = captures.length > 1;
+  let hasFrame = !includeText && captures.length > 1;
   let hasRoot = true;
   let truncated = false;
   const documents: Array<{ capture: SnapshotTarget; contextId?: number }> = [];
@@ -280,6 +281,16 @@ const collectPageSummaryEffect = Effect.fn("Browser.collectPageSummary")(functio
         let scanned = 0;
         let hasVisualSurface = false;
         let hasFrame = false;
+        const largeFrame = frame => {
+          const view = frame.ownerDocument.defaultView;
+          const width = view?.innerWidth ?? 0;
+          const height = view?.innerHeight ?? 0;
+          if (width <= 0 || height <= 0) return false;
+          const rect = frame.getBoundingClientRect();
+          const shownWidth = Math.max(0, Math.min(rect.right, width) - Math.max(rect.left, 0));
+          const shownHeight = Math.max(0, Math.min(rect.bottom, height) - Math.max(rect.top, 0));
+          return shownWidth * shownHeight > width * height * ${LARGE_FRAME_VIEWPORT_SHARE};
+        };
         const visibleRects = node => {
           const range = node.ownerDocument.createRange();
           range.selectNodeContents(node);
@@ -323,7 +334,7 @@ const collectPageSummaryEffect = Effect.fn("Browser.collectPageSummary")(functio
             const tag = node.localName;
             if (tag === 'canvas' || tag === 'video') hasVisualSurface = true;
             if (tag === 'iframe' || tag === 'frame') {
-              hasFrame = true;
+              if (largeFrame(node)) hasFrame = true;
               try { if (node.contentDocument) roots.push(node.contentDocument); } catch {}
             }
             if (node.shadowRoot) roots.push(node.shadowRoot);

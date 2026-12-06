@@ -3,3 +3,4 @@
 - Agents use fewer model tokens. A repeated tool search no longer sends the full tool schemas and guidance again in the same conversation.
 - ACP agents get their OpenBot instructions again after a failed prompt only when the agent may not have kept them. A small change to the instructions now sends only the changed parts.
 - Codex background calls, such as finish checks, memory reviews, summaries and the live voice relay, send a shorter prompt without the skills, permissions, environment and collaboration sections and without the plan tool.
+- Browser snapshots attach a page image for an embedded frame only when the frame fills more than 15% of the visible page, and the automatic image is a JPEG of at most 1568 pixels on its long side. Explicit screenshots do not change.

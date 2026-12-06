@@ -228,6 +228,8 @@ export interface BrowserSiteVisit {
 }
 
 const MAX_ENCODED_CAPTURE_PIXELS = 4_194_304;
+const SNAPSHOT_IMAGE_LONG_EDGE = 1_568;
+const SNAPSHOT_IMAGE_JPEG_QUALITY = 85;
 const MIN_CAPTURE_SIDE = 64;
 const DOCUMENT_ENUMERATION_TIMEOUT_MS = 10_000;
 const PREVIEW_STALE_AFTER_MS = 1_000;
@@ -2664,7 +2666,7 @@ export class BrowserHost {
                     "Browser screenshot timed out.",
                     keepQueueBlocked,
                   );
-                  imageUrl = yield* browserSync(() => boundedCaptureDataUrl(image));
+                  imageUrl = yield* browserSync(() => snapshotImageDataUrl(image));
                   markImageTaken(tab);
                 }),
             );
@@ -5122,6 +5124,23 @@ function boundedCaptureDataUrl(image: NativeImage): string {
   const fittedSize = fitted.getSize();
   if (fittedSize.width < MIN_CAPTURE_SIDE || fittedSize.height < MIN_CAPTURE_SIDE) return paddedCaptureDataUrl(fitted);
   return fitted.toDataURL();
+}
+
+function snapshotImageDataUrl(image: NativeImage): string {
+  const size = image.getSize();
+  if (size.width <= 0 || size.height <= 0) return boundedCaptureDataUrl(image);
+  const scale = Math.min(1, SNAPSHOT_IMAGE_LONG_EDGE / Math.max(size.width, size.height));
+  const fitted =
+    scale === 1
+      ? image
+      : image.resize({
+          width: Math.max(1, Math.round(size.width * scale)),
+          height: Math.max(1, Math.round(size.height * scale)),
+          quality: "good",
+        });
+  const fittedSize = fitted.getSize();
+  if (fittedSize.width < MIN_CAPTURE_SIDE || fittedSize.height < MIN_CAPTURE_SIDE) return paddedCaptureDataUrl(fitted);
+  return `data:image/jpeg;base64,${fitted.toJPEG(SNAPSHOT_IMAGE_JPEG_QUALITY).toString("base64")}`;
 }
 
 function paddedCaptureDataUrl(image: NativeImage): string {
