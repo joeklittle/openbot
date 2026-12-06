@@ -37,6 +37,8 @@ describe("history cursor", () => {
     expect(historyCursorThread(old)).toBe(thread);
     expect(cursor.matches(null, null)).toBe(true);
     expect(cursor.matches(null, "deploy")).toBe(false);
+    expect(cursor.query).toBeNull();
+    expect(decodeCursor(historyCursor(thread, message, null, null)).query).toBeUndefined();
   });
 });
 

@@ -168,6 +168,7 @@ const shortCursorSchema = z.tuple([id, id, z.string().length(CURSOR_CHECK_LENGTH
 interface HistoryCursor {
   threadId: string;
   anchorMessageId: string;
+  query?: string | null;
   matches(resetMessageId: string | null, query: string | null): boolean;
 }
 
@@ -204,6 +205,7 @@ export function decodeCursor(text: string): HistoryCursor {
   return {
     threadId: long.threadId,
     anchorMessageId: long.anchorMessageId,
+    query: long.query,
     matches: (reset, query) => long.resetMessageId === reset && long.query === query,
   };
 }
@@ -533,7 +535,8 @@ export class HistoryTools {
         ? readCursor(read.before)
         : null;
     const beforeMessageId = read?.before !== undefined && cursor === null ? read.before : null;
-    if (cursor && cursor.threadId !== threadId) throw new Error(sourceText("error.agent.historyUnavailable"));
+    if (cursor && (cursor.threadId !== threadId || (cursor.query !== undefined && cursor.query !== (query ?? null))))
+      throw new Error(sourceText("error.agent.historyUnavailable"));
     const scanLimit = search ? SEARCH_SCAN_ROWS : limit;
     const selection = {
       outgoing: true,
