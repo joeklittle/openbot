@@ -11,3 +11,4 @@
 - `query_data` answers are at most about 28 KB, and each text value is cut at 500 characters. A note tells the agent how many rows came back and how to read the rest of a cut value.
 - History tools leave out message fields that are at their default value, and their cursors are about half as long.
 - Results from MCP tools are cut at 40,000 characters per item, with a note on how to read more. Audio and binary resource data is replaced by its size.
+- Browser snapshots give each embedded frame's URL once in a frames list, instead of on every element in the frame.

@@ -7,7 +7,6 @@ import type {
   AgentBrowserProfile,
   BrowserBounds,
   BrowserControlState,
-  BrowserElement,
   BrowserEnvironment,
   BrowserHttpSignInInput,
   BrowserImageMode,
@@ -139,6 +138,7 @@ import {
   isGlobalSearchShortcut,
   isToggleDevToolsShortcut,
 } from "./browser-shortcuts";
+import { snapshotElementLines } from "./browser-snapshot-lines";
 import {
   agentBrowserSessionKey,
   type BrowserTabOwner,
@@ -5246,35 +5246,7 @@ function snapshotJson(value: SnapshotToolPayload): string {
 }
 
 function withElementLines(snapshot: BrowserSnapshot | ClosedTabResult | DialogTabResult | null | undefined) {
-  return snapshot && "elements" in snapshot ? { ...snapshot, elements: snapshot.elements.map(elementLine) } : snapshot;
-}
-
-const ROLE_TAGS: Readonly<Record<string, readonly string[]>> = {
-  button: ["button"],
-  link: ["a"],
-  textbox: ["input", "textarea"],
-  searchbox: ["input"],
-  combobox: ["input"],
-  checkbox: ["input"],
-  radio: ["input"],
-  slider: ["input"],
-  spinbutton: ["input"],
-  option: ["option"],
-  img: ["img"],
-};
-
-function elementLine(element: BrowserElement): string {
-  const tokens = [element.ref];
-  if (element.role) tokens.push(element.role);
-  tokens.push(JSON.stringify(element.name));
-  if (!element.role || !ROLE_TAGS[element.role]?.includes(element.tag)) tokens.push(`<${element.tag}>`);
-  if (element.value !== null) tokens.push(`value=${JSON.stringify(element.value)}`);
-  if (element.description) tokens.push(`description=${JSON.stringify(element.description)}`);
-  tokens.push(...element.states);
-  const { bounds, frame } = element;
-  if (bounds) tokens.push(`bounds=${bounds.x},${bounds.y},${bounds.width},${bounds.height}`);
-  if (frame) tokens.push(`frame=${frame.id}`, `frameUrl=${JSON.stringify(frame.url)}`);
-  return tokens.join(" ");
+  return snapshot && "elements" in snapshot ? snapshotElementLines(snapshot) : snapshot;
 }
 
 function uniqueDownloadPath(root: string, name: string, reserved: Set<string>): string {

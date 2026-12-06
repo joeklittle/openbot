@@ -1,16 +1,27 @@
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { z } from "zod";
 
+const framedSnapshotSchema = z.looseObject({
+  frames: z.record(z.string(), z.string()),
+  elements: z.array(z.looseObject({ frame: z.object({ id: z.string(), url: z.string() }).nullable() })),
+});
+
 export function parseBrowserToolText(text: string) {
-  return z
-    .json()
-    .parse(
-      JSON.parse(text, (key, value: unknown) =>
-        key === "elements" && Array.isArray(value) && value.every((line) => typeof line === "string")
-          ? value.map(parseElementLine)
-          : value,
-      ),
-    );
+  return z.json().parse(
+    JSON.parse(text, (key, value: unknown) => {
+      if (key === "elements" && Array.isArray(value) && value.every((line) => typeof line === "string"))
+        return value.map(parseElementLine);
+      const framed = framedSnapshotSchema.safeParse(value);
+      if (!framed.success) return value;
+      const { frames, elements } = framed.data;
+      return {
+        ...framed.data,
+        elements: elements.map((element) =>
+          element.frame ? { ...element, frame: { ...element.frame, url: frames[element.frame.id] ?? "" } } : element,
+        ),
+      };
+    }),
+  );
 }
 
 const jsonString = (token: string) => z.string().parse(JSON.parse(token));
@@ -26,7 +37,6 @@ function parseElementLine(line: string): DynamicRecord {
   let description = "";
   let bounds: DynamicRecord | null = null;
   let frameId: string | null = null;
-  let frameUrl = "";
   const states: string[] = [];
   for (const token of rest) {
     if (token.startsWith("<") && token.endsWith(">")) tag = token.slice(1, -1);
@@ -36,7 +46,6 @@ function parseElementLine(line: string): DynamicRecord {
       const [x, y, width, height] = token.slice(7).split(",").map(Number);
       bounds = { x, y, width, height };
     } else if (token.startsWith("frame=")) frameId = token.slice(6);
-    else if (token.startsWith("frameUrl=")) frameUrl = jsonString(token.slice(9));
     else states.push(token);
   }
   return {
@@ -49,7 +58,7 @@ function parseElementLine(line: string): DynamicRecord {
     states,
     disabled: states.includes("disabled:true"),
     bounds,
-    frame: frameId === null ? null : { id: frameId, url: frameUrl },
+    frame: frameId === null ? null : { id: frameId, url: "" },
   };
 }
 
