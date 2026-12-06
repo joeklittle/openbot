@@ -22,6 +22,7 @@ import type { McpSignInOffer } from "../mcp-oauth-provider";
 import type { McpProbeOutcome, McpToolArguments, McpToolCallResult } from "../mcp-probe";
 import { providerMcpServerName } from "../mcp-provider-shapes";
 import { redactMcpSecrets } from "../mcp-redaction";
+import { cutModelText, MCP_RESULT_TEXT_LIMIT, MCP_TOOL_RESULT_MORE } from "../model-text-limit";
 import type { DynamicToolResult } from "../protocol";
 import type { McpGateway, McpGatewayFailed } from "./mcp-gateway";
 import { profileToolErrorMessage } from "./profile-tools";
@@ -170,19 +171,38 @@ export function findAgentMcpTool(
   return found && { config: found.config, tool: found.tool };
 }
 
+type McpContentItem = z.infer<typeof CallToolResultSchema>["content"][number];
+
+function boundedMcpText(text: string): { type: "inputText"; text: string } {
+  const cut = cutModelText(text, MCP_RESULT_TEXT_LIMIT, MCP_TOOL_RESULT_MORE);
+  return { type: "inputText", text: cut ? `${cut.text}\n${cut.note}` : text };
+}
+
+function base64Bytes(data: string): number {
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor((data.length * 3) / 4) - padding);
+}
+
+function mcpItemText(item: McpContentItem): string {
+  if (item.type === "audio")
+    return JSON.stringify({ type: "audio", mimeType: item.mimeType, bytes: base64Bytes(item.data) });
+  if (item.type === "resource" && "blob" in item.resource) {
+    const { blob, ...resource } = item.resource;
+    return JSON.stringify({ ...item, resource: { ...resource, bytes: base64Bytes(blob) } });
+  }
+  return JSON.stringify(item);
+}
+
 export function mcpToolCallResponse(answer: McpToolCallResult): DynamicToolResult {
   const decoded = CallToolResultSchema.safeParse(answer);
-  if (!decoded.success) return { success: true, contentItems: [{ type: "inputText", text: JSON.stringify(answer) }] };
+  if (!decoded.success) return { success: true, contentItems: [boundedMcpText(JSON.stringify(answer))] };
   const result = decoded.data;
   const contentItems: DynamicToolResult["contentItems"] = result.content.map((item) =>
-    item.type === "text"
-      ? { type: "inputText", text: item.text }
-      : item.type === "image"
-        ? { type: "inputImage", imageUrl: `data:${item.mimeType};base64,${item.data}` }
-        : { type: "inputText", text: JSON.stringify(item) },
+    item.type === "image"
+      ? { type: "inputImage", imageUrl: `data:${item.mimeType};base64,${item.data}` }
+      : boundedMcpText(item.type === "text" ? item.text : mcpItemText(item)),
   );
-  if (contentItems.length === 0)
-    contentItems.push({ type: "inputText", text: JSON.stringify(result.structuredContent ?? {}) });
+  if (contentItems.length === 0) contentItems.push(boundedMcpText(JSON.stringify(result.structuredContent ?? {})));
   return { success: result.isError !== true, contentItems };
 }
 

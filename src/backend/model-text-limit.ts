@@ -17,6 +17,9 @@ export const BROWSER_VALUE_TOO_LARGE = `To get it, ${returnLess(0)}`;
 export const MCP_RESULT_MORE = (): string =>
   "To read more, call the tool again with its pagination or filter arguments, such as a smaller page size or the next page. For a large file, clone the repository and read the file there.";
 
+export const MCP_TOOL_RESULT_MORE = (): string =>
+  "To read more, call the tool again with its pagination or filter arguments, such as a smaller page size, the next page, or fewer fields.";
+
 export interface ModelTextCut {
   text: string;
   note: string;

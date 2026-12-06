@@ -624,6 +624,13 @@ try {
     success: true,
     contentItems: [{ type: "inputText", text: 'get_leaderboard {"limit":3}' }],
   });
+  const longText = mcpToolCallResponse({ content: [{ type: "text", text: "x".repeat(60_000) }] }).contentItems[0];
+  assert.ok(
+    longText?.type === "inputText" &&
+      longText.text.length < 41_000 &&
+      longText.text.includes("OpenBot cut this result"),
+    "a long MCP result is cut with a note",
+  );
   const failed = await runCauseEffect(agentTools.callTool(fallback, "missing", {}));
   assert.ok("result" in failed && !mcpToolCallResponse(failed.result).success, "a tool error stays a failure");
   const offline = store.save({ ...calendar, id: "", name: "offline", url: await closedUrl() });
