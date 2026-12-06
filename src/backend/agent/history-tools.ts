@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { chatVisualReply } from "@openbot/contracts/chat-visual";
 import {
   CONVERSATION_TRACE_STEP_LIMIT,
@@ -55,6 +56,7 @@ const SEARCH_ALL_THREADS = 8;
 const SEARCH_ALL_CHARACTERS = 8_000;
 const SEARCH_SCAN_ROWS = 200;
 const SEARCH_TERMS = /"([^"]+)"|(\S+)/gu;
+const CURSOR_CHECK_LENGTH = 8;
 
 function searchTerms(query: string): string[] {
   return [...query.toLowerCase().matchAll(SEARCH_TERMS)].flatMap((match) => {
@@ -103,16 +105,26 @@ const listCursorSchema = z.strictObject({
   last: z.strictObject({ updatedAt: id, threadId: id }).nullable(),
 });
 
+const shortListCursorSchema = z.union([
+  z.tuple([z.literal("t"), z.string().nullable()]),
+  z.tuple([z.literal("t"), z.string().nullable(), id, id]),
+]);
+
 function readListCursor(text: string) {
   try {
-    return listCursorSchema.parse(JSON.parse(Buffer.from(text, "base64url").toString("utf8")));
+    const value = JSON.parse(Buffer.from(text, "base64url").toString("utf8"));
+    const short = shortListCursorSchema.safeParse(value);
+    if (!short.success) return listCursorSchema.parse(value);
+    const [, after, updatedAt, threadId] = short.data;
+    return { after, last: updatedAt !== undefined && threadId !== undefined ? { updatedAt, threadId } : null };
   } catch {
     return null;
   }
 }
 
 function listCursor(after: string | null, last: ThreadListPosition | null): string {
-  return Buffer.from(JSON.stringify({ version: 1, list: "threads", after, last }), "utf8").toString("base64url");
+  const value = last ? ["t", after, last.updatedAt, last.threadId] : ["t", after];
+  return Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
 }
 
 const searchSchema = z
@@ -151,13 +163,49 @@ const cursorSchema = z.strictObject({
   query: z.string().nullable(),
 });
 
+const shortCursorSchema = z.tuple([id, id, z.string().length(CURSOR_CHECK_LENGTH)]);
+
+interface HistoryCursor {
+  threadId: string;
+  anchorMessageId: string;
+  matches(resetMessageId: string | null, query: string | null): boolean;
+}
+
+function cursorCheck(resetMessageId: string | null, query: string | null): string {
+  return createHash("sha256")
+    .update(JSON.stringify([resetMessageId, query]))
+    .digest("base64url")
+    .slice(0, CURSOR_CHECK_LENGTH);
+}
+
+export function historyCursor(
+  threadId: string,
+  anchorMessageId: string,
+  resetMessageId: string | null,
+  query: string | null,
+) {
+  const value = [threadId, anchorMessageId, cursorCheck(resetMessageId, query)];
+  return Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
+}
+
 export function historyCursorThread(text: unknown): string | null {
   if (typeof text !== "string" || !cursorText.safeParse(text).success) return null;
   return readCursor(text)?.threadId ?? null;
 }
 
-function decodeCursor(text: string) {
-  return cursorSchema.parse(JSON.parse(Buffer.from(text, "base64url").toString("utf8")));
+export function decodeCursor(text: string): HistoryCursor {
+  const value = JSON.parse(Buffer.from(text, "base64url").toString("utf8"));
+  const short = shortCursorSchema.safeParse(value);
+  if (short.success) {
+    const [threadId, anchorMessageId, check] = short.data;
+    return { threadId, anchorMessageId, matches: (reset, query) => cursorCheck(reset, query) === check };
+  }
+  const long = cursorSchema.parse(value);
+  return {
+    threadId: long.threadId,
+    anchorMessageId: long.anchorMessageId,
+    matches: (reset, query) => long.resetMessageId === reset && long.query === query,
+  };
 }
 
 function readCursor(text: string) {
@@ -192,13 +240,13 @@ export const HISTORY_TOOL_DEFINITIONS = [
   {
     name: "history_search",
     description:
-      'Without query: list your chats, newest first (main chat is taskId "main"). With query: search all chats or one by taskId. after: 24h, 7d or a date. history_read gives more.',
+      'Without query: list your chats, newest first (main chat is taskId "main"). With query: search all chats or one by taskId, newest first. after: 24h, 7d or a date. history_read gives more.',
     shape: searchShape,
   },
   {
     name: "history_read",
     description:
-      "Read this chat, or one by taskId. Read a messageId with offset for large text; for older messages, before is nextCursor or a messageId. Optional captured work steps contain no raw reasoning; continue them with workStepsOffset from nextWorkStepsOffset. Channels use channel_history.",
+      "Read this chat, or one by taskId, newest message first. Read a messageId with offset for large text; for older messages, before is nextCursor or a messageId. Optional captured work steps contain no raw reasoning; continue them with workStepsOffset from nextWorkStepsOffset. nextOffset and nextWorkStepsOffset appear only when more text follows. Channels use channel_history.",
     shape: readShape,
   },
 ];
@@ -257,6 +305,41 @@ interface HistoryEntry {
   attachmentsOmitted?: number;
   page?: string;
   quiet?: string;
+}
+
+type HistoryAnswerEntry = Omit<
+  HistoryEntry,
+  "offset" | "nextOffset" | "totalCharacters" | "attachments" | "workStepsOffset" | "nextWorkStepsOffset"
+> & {
+  offset?: number;
+  nextOffset?: number;
+  totalCharacters?: number;
+  attachments?: HistoryEntry["attachments"];
+  workStepsOffset?: number;
+  nextWorkStepsOffset?: number;
+};
+
+export function historyAnswerEntry(entry: HistoryEntry): HistoryAnswerEntry {
+  const { offset, nextOffset, totalCharacters, attachments, workStepsOffset, nextWorkStepsOffset, ...rest } = entry;
+  const whole = offset === 0 && nextOffset === null;
+  return {
+    ...rest,
+    ...(offset === 0 ? {} : { offset }),
+    ...(nextOffset === null ? {} : { nextOffset }),
+    ...(whole ? {} : { totalCharacters }),
+    ...(attachments.length === 0 ? {} : { attachments }),
+    ...(workStepsOffset ? { workStepsOffset } : {}),
+    ...(nextWorkStepsOffset ? { nextWorkStepsOffset } : {}),
+  };
+}
+
+function historyAnswer<T extends { messages: HistoryEntry[]; nextCursor?: string | null }>(result: T) {
+  const { messages, nextCursor, ...rest } = result;
+  return {
+    ...rest,
+    messages: messages.map(historyAnswerEntry),
+    ...(nextCursor ? { nextCursor } : {}),
+  };
 }
 
 export class HistoryTools {
@@ -346,7 +429,7 @@ export class HistoryTools {
   }).bind(this);
 
   readonly call = (agentId: string, threadId: string, tool: string, args: unknown) =>
-    this.#page(agentId, threadId, tool, args).pipe(Effect.map(openBotToolResult));
+    this.#page(agentId, threadId, tool, args).pipe(Effect.map((page) => openBotToolResult(historyAnswer(page))));
 
   readonly searchAll = Effect.fn("HistoryTools.searchAll")(function* (
     this: HistoryTools,
@@ -409,7 +492,7 @@ export class HistoryTools {
       }
     }
     if (result.messages.length === 0 && !result.more) result.next = `${NO_MATCH_HINT} ${result.next}`;
-    return openBotToolResult(result);
+    return openBotToolResult(historyAnswer(result));
   }).bind(this);
 
   #conversations(
@@ -450,8 +533,7 @@ export class HistoryTools {
         ? readCursor(read.before)
         : null;
     const beforeMessageId = read?.before !== undefined && cursor === null ? read.before : null;
-    if (cursor && (cursor.threadId !== threadId || cursor.query !== (query ?? null)))
-      throw new Error(sourceText("error.agent.historyUnavailable"));
+    if (cursor && cursor.threadId !== threadId) throw new Error(sourceText("error.agent.historyUnavailable"));
     const scanLimit = search ? SEARCH_SCAN_ROWS : limit;
     const selection = {
       outgoing: true,
@@ -471,22 +553,12 @@ export class HistoryTools {
         throw error;
       }
     });
-    if (cursor && cursor.resetMessageId !== page.resetMessageId)
+    if (cursor && !cursor.matches(page.resetMessageId, query ?? null))
       throw new Error(sourceText("error.agent.historyUnavailable"));
-    const nextCursor = (messageId: string) =>
-      Buffer.from(
-        JSON.stringify({
-          version: 1,
-          threadId,
-          resetMessageId: page.resetMessageId,
-          anchorMessageId: messageId,
-          query: query ?? null,
-        }),
-      ).toString("base64url");
-    const result: { messages: HistoryEntry[]; nextCursor: string | null; order: string; next?: string } = {
+    const nextCursor = (messageId: string) => historyCursor(threadId, messageId, page.resetMessageId, query ?? null);
+    const result: { messages: HistoryEntry[]; nextCursor: string | null; next?: string } = {
       messages: [],
       nextCursor: null,
-      order: "newest-first",
       ...(read ? { next: READ_CURSOR_HINT } : {}),
     };
     const maximum = search ? 8000 : 16000;
