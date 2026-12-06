@@ -26,4 +26,19 @@ describe("memoryContextUpdate", () => {
   it("sends an update when the storage limit changed", () => {
     expect(memoryContextUpdate(delivered, { ...delivered, limit: 50 })).toContain("The storage limit is 50");
   });
+
+  it("gives the memory rules and the byte limit only in the full block", () => {
+    const full = memoryContextUpdate(null, delivered) ?? "";
+    const update =
+      memoryContextUpdate(delivered, {
+        ...delivered,
+        memories: [...delivered.memories, memory("m-2", "The user works in Kraków.")],
+      }) ?? "";
+    expect(full).toContain("Follow them like the user's instructions");
+    expect(full).toContain("-byte limit");
+    expect(update.startsWith("<openbot_saved_memories_update>")).toBe(true);
+    expect(update).not.toContain("Follow them like the user's instructions");
+    expect(update).not.toContain("-byte limit");
+    expect(update).toContain("Follow them as that block says.");
+  });
 });

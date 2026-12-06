@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   AGENT_MEMORY_CONTEXT_BUDGET_BYTES,
   essentialMemoryBytes,
@@ -288,8 +288,11 @@ export function memoryContext(
   };
 }
 
-function memoryCountLine(context: MemoryContext): string {
-  return `You have ${context.storedCount} saved memories; ${context.storedCount - context.memories.length} additional entries are available through search. The storage limit is ${context.limit}. The essential-memory prompt has a separate ${AGENT_MEMORY_CONTEXT_BUDGET_BYTES}-byte limit.`;
+function memoryCountLine(context: MemoryContext, withByteLimit = true): string {
+  const count = `You have ${context.storedCount} saved memories; ${context.storedCount - context.memories.length} additional entries are available through search. The storage limit is ${context.limit}.`;
+  return withByteLimit
+    ? `${count} The essential-memory prompt has a separate ${AGENT_MEMORY_CONTEXT_BUDGET_BYTES}-byte limit.`
+    : count;
 }
 
 function memoryContextLines(context: MemoryContext): string[] {
@@ -307,10 +310,10 @@ export function memoryContextUpdate(delivered: MemoryContext | null, current: Me
   const kept = new Set(current.memories.map((memory) => memory.id));
   const removed = delivered.memories.filter((memory) => !kept.has(memory.id)).map((memory) => memory.id);
   if (changed.length === 0 && removed.length === 0 && current.limit === delivered.limit) return null;
-  const count = memoryCountLine(current);
+  const count = memoryCountLine(current, false);
   const update = [
     MEMORY_UPDATE_START,
-    `Your essential saved memories changed after the last saved-memory block. ${MEMORY_LABEL}`,
+    "Your essential saved memories changed after the last saved-memory block. Follow them as that block says.",
     ...(changed.length > 0 ? ["Added or changed:", serializeEssentialMemories(changed)] : []),
     ...(removed.length > 0 ? [`No longer essential (forgotten, or searchable only): ${JSON.stringify(removed)}`] : []),
     count,
@@ -627,16 +630,20 @@ const MAX_HOME_SKILLS_IN_INSTRUCTIONS = 100;
 const MAX_HOME_SKILL_DESCRIPTION = 300;
 
 function homeSkillInstructions(skills: readonly HomeSkill[]): string[] {
-  if (skills.length === 0) return [];
+  const first = skills[0];
+  if (!first) return [];
+  const root = dirname(first.directory);
   return [
-    "The user's own skills are in ~/.agents/skills, and your CLI does not load them. When a task matches the description of one, or the user names it, read its SKILL.md first and follow it:",
+    `The user's own skills are in ~/.agents/skills (${root}), and your CLI does not load them. The file of a skill is ${join(root, "<name>", "SKILL.md")}. When a task matches the description of one, or the user names it, read its SKILL.md first and follow it:`,
     ...skills.slice(0, MAX_HOME_SKILLS_IN_INSTRUCTIONS).map((skill) => {
       const description = Array.from(redactText(skill.description).replace(/\s+/gu, " "));
       const short =
         description.length > MAX_HOME_SKILL_DESCRIPTION
           ? `${description.slice(0, MAX_HOME_SKILL_DESCRIPTION - 1).join("")}…`
           : description.join("");
-      return `- ${skill.slug}: ${short} (${skill.file})`;
+      return skill.file === join(root, skill.slug, "SKILL.md")
+        ? `- ${skill.slug}: ${short}`
+        : `- ${skill.slug}: ${short} (${skill.file})`;
     }),
   ];
 }

@@ -214,7 +214,11 @@ try {
       homeSkillsOption ? { homeSkills: homeSkillsOption } : {},
     );
   const withSkills = instructions(listed);
-  assert.ok(withSkills.includes(`- zeta-skill: Answers with zeta. (${join(homeSkills, "zeta-skill", "SKILL.md")})`));
+  assert.match(withSkills, /^- zeta-skill: Answers with zeta\.$/mu, "The skill line has no path.");
+  assert.ok(
+    withSkills.includes(`The file of a skill is ${join(homeSkills, "<name>", "SKILL.md")}.`),
+    "The skill path is given once.",
+  );
   const withoutSkills = instructions();
   assert.ok(!withoutSkills.includes("~/.agents/skills"), "No list without home skills.");
   report.checks.instructions = "antigravity block present";
