@@ -7,3 +7,4 @@
 - Teammate messages no longer repeat rules that the agent instructions already give, and a turn that starts with several teammate messages writes their shared rules once.
 - Notes that continue an unfinished request are shorter: they state the approval and stop rule once and no longer repeat the language rule.
 - A saved memory that is not essential no longer makes agents with turn context resend their memory block.
+- The browser `list_tabs` and `status` tools send each tab with only its id, title, URL and chat, plus the fields that are not at their default value.

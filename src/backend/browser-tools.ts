@@ -218,12 +218,13 @@ export const BROWSER_TOOL_DEFINITIONS = [
   browserTool({
     name: "list_tabs",
     description:
-      "List browser tabs owned by this agent, including popup openerTabId and blocked-popup feedback. After a sign-in click, check for a new tab, take a fresh snapshot there, and continue the sign-in. When it closes, return to the opener and verify sign-in succeeded.",
+      "List browser tabs owned by this agent, including popup openerTabId and blocked-popup feedback. After a sign-in click, check for a new tab, take a fresh snapshot there, and continue the sign-in. When it closes, return to the opener and verify sign-in succeeded. A tab field at its default value is left out.",
     shape: {},
   }),
   browserTool({
     name: "status",
-    description: "Get tabs, active control state, environments, recordings, and diagnostic error counts.",
+    description:
+      "Get tabs, active control state, environments, recordings, and diagnostic error counts. A tab field at its default value (not loading, no history, no errors, default environment) is left out.",
     shape: {},
   }),
   browserTool({

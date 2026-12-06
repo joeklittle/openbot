@@ -187,6 +187,7 @@ import {
   browserToolTimeout,
 } from "./browser-tool-actions";
 import { repairBrowserToolInput } from "./browser-tool-input";
+import { agentToolTab, type ToolTab } from "./browser-tool-tab";
 import {
   BROWSER_SCRIPT_DEFAULT_TIMEOUT_MS,
   BROWSER_SCRIPT_EVALUATE_MAX_BYTES,
@@ -532,8 +533,6 @@ const NO_CHAT = "none";
 const OTHER_CHAT_TABS_NOTE =
   'A tab whose chat is not "this chat" belongs to another chat of this agent, and this chat can use it. When otherChatWorking is true, another chat used the tab in the last 2 minutes and can still work in it: do not navigate, type in, or close it. Open a new tab instead, or wait.';
 const OTHER_CHAT_WORKING_MS = 120_000;
-
-type ToolTab = BrowserTab & { chat: string; otherChatWorking?: true };
 
 export interface BrowserAgentChat {
   agentId: string;
@@ -2996,7 +2995,7 @@ export class BrowserHost {
   }
 
   #toolTabs(params: DynamicToolCallParams): {
-    tabs: ToolTab[];
+    tabs: ReturnType<typeof agentToolTab>[];
     activeTabId: string | null;
     otherChatTabs?: number;
     note?: string;
@@ -3045,7 +3044,7 @@ export class BrowserHost {
           ]),
     ];
     return {
-      tabs,
+      tabs: tabs.map(agentToolTab),
       activeTabId,
       ...(otherChatTabs === 0 ? {} : { otherChatTabs }),
       ...(notes.length === 0 ? {} : { note: notes.join(" ") }),
