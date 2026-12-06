@@ -8094,6 +8094,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.#conversation.unbindThread(session.externalSessionId);
       this.#conversation.unloadThread(session.externalSessionId);
       this.#compaction.endThread(session.externalSessionId);
+      this.#tools.forgetThread(session.externalSessionId);
     }
     this.#conversation.forgetExecutionThread(threadId);
     this.#turn.fileHistory.forgetThread(threadId);

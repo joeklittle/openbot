@@ -3378,6 +3378,10 @@ export class OpenBotToolRouter {
     this.#toolSchemasGiven.delete(threadId);
   }
 
+  forgetThread(threadId: string): void {
+    this.contextCompacted(threadId);
+  }
+
   #channelBrowserRefusal(threadId: string, agentId: string): DynamicToolResult | null {
     const channelId = this.#channels.store.channelForThread(threadId);
     if (!channelId || !this.#channels.store.exists(channelId)) return null;
