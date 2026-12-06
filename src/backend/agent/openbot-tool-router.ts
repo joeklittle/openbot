@@ -197,6 +197,7 @@ import {
   organizeLibrary,
   organizeLibraryToolSchema,
 } from "./library-folder-tools";
+import { listedChannel } from "./list-tool-entries";
 import type { MailboxSync } from "./mailbox-sync";
 import {
   type AgentMcpServers,
@@ -2057,7 +2058,7 @@ export class OpenBotToolRouter {
       return openBotToolResult({
         channels: this.#channels
           .handoffTargets(args.archived === true)
-          .map((channel) => ({ ...channel, instructions: listedDescription(channel.instructions) })),
+          .map((channel) => listedChannel(channel, listedDescription)),
       });
     }
     if (CHANNEL_AGENT_TOOL_NAMES.has(params.tool)) {

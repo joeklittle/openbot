@@ -53,6 +53,7 @@ import {
   withDatabaseTransaction,
 } from "./conversation-runtime";
 import { failedRunReason, routineStatusForDelivery, type SkippedRoutineRuns } from "./delivery-content";
+import { listedRoutine } from "./list-tool-entries";
 import { quietRoutineRun } from "./routine-quiet-runs";
 import {
   localTimezone,
@@ -656,29 +657,36 @@ export class RoutineScheduler implements RoutineDueSource {
               routineToolString(args.routineId, "routineId", INPUT_LIMITS.identifier, "routineId is required."),
             ).id;
       const shown = (routine: { id: string }) => onlyId === null || routine.id === onlyId;
+      const lastRun = (routineId: string) => {
+        const run = this.#lastRun(agentId, routineId);
+        return run ? { lastRun: run } : {};
+      };
       const routines = this.list(agentId)
         .filter(shown)
+        .map(listedRoutine)
         .map((routine) => ({
           ...routine,
           ...(onlyId === null ? routineListInstruction(routine.instruction) : {}),
-          lastRun: this.#lastRun(agentId, routine.id),
+          ...lastRun(routine.id),
         }));
+      const webhookRoutines = this.#routines.listRecords(agentId).flatMap((routine) =>
+        routine.trigger.kind === "webhook" && shown(routine)
+          ? [
+              {
+                ...webhookRoutineSummary({ ...routine, trigger: routine.trigger }),
+                ...(onlyId === null ? {} : { instruction: routine.instruction }),
+                ...lastRun(routine.id),
+              },
+            ]
+          : [],
+      );
       return openBotToolResult({
+        ...(agentId === senderAgentId ? {} : { agentId }),
         routines,
         ...(routines.some((routine) => "instructionTruncated" in routine)
           ? { truncatedInstructions: ROUTINE_LIST_TRUNCATION_NOTE }
           : {}),
-        webhookRoutines: this.#routines.listRecords(agentId).flatMap((routine) =>
-          routine.trigger.kind === "webhook" && shown(routine)
-            ? [
-                {
-                  ...webhookRoutineSummary({ ...routine, trigger: routine.trigger }),
-                  ...(onlyId === null ? {} : { instruction: routine.instruction }),
-                  lastRun: this.#lastRun(agentId, routine.id),
-                },
-              ]
-            : [],
-        ),
+        ...(webhookRoutines.length > 0 ? { webhookRoutines } : {}),
       });
     }
 

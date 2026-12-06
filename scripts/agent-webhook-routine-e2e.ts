@@ -526,7 +526,7 @@ try {
       readLong.body.routines[0]?.instruction === longInstruction &&
       readLong.body.routines[0].instructionTruncated === undefined &&
       readLong.body.truncatedInstructions === undefined &&
-      readLong.body.webhookRoutines?.length === 0,
+      (readLong.body.webhookRoutines ?? []).length === 0,
     readLong.text,
   );
   const unknownRead = await callTool("read unknown", agent.id, { __tool: "list_routines", routineId: "missing" });

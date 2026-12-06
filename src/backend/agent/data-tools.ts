@@ -4,6 +4,7 @@ import { z } from "zod";
 import { AGENT_DATABASE_LIMITS, AGENT_QUERY_LIMITS } from "../agent-data/agent-database-protocol";
 import { checkAgentParameters } from "../agent-data/agent-database-rules";
 import type { AgentDatabaseQueryResult, AgentTables } from "../agent-data/agent-tables";
+import { listedTable } from "./list-tool-entries";
 import { openBotToolFailure, openBotToolResult } from "./routine-tools";
 import { ToolOperationFailed, toolStep } from "./tool-operation";
 
@@ -51,7 +52,9 @@ export const handleDataTool = Effect.fn("DataTools.handle")(function* (
   switch (tool) {
     case "list_tables": {
       const listed = yield* tables.list().pipe(Effect.mapError((cause) => new ToolOperationFailed({ cause })));
-      return listed.ok ? openBotToolResult({ tables: listed.value }) : openBotToolFailure(listed.message);
+      return listed.ok
+        ? openBotToolResult({ tables: listed.value.map(listedTable) })
+        : openBotToolFailure(listed.message);
     }
     case "delete_table": {
       const input = yield* toolStep(() => tableNameSchema.parse(args));

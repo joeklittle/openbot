@@ -15,3 +15,4 @@
 - `channel_history` sends each message once, without a copy of the channel, and leaves out message and task fields that are at their default value.
 - Codex main sessions turn off Codex's own memory feature, so a user config that turns it on no longer adds Codex memory calls beside OpenBot's memory.
 - The finish check gives its fixed rules before the request and the work of the agent, so the start of its prompt is the same on each check and can be cached.
+- `list_routines`, `list_tables` and `list_channels` leave out fields that the agent already knows or that are empty: the agent id and save times of a routine, an empty webhook list, a null table owner, and a channel title that repeats the name.
