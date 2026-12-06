@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { fingerprintInstructionsText, type PromptInstructionsFile } from "./workspace-instructions";
+import {
+  codexRereadsInstructionsFile,
+  fingerprintInstructionsText,
+  type PromptInstructionsFile,
+} from "./workspace-instructions";
 
 function file(readByCli: boolean): PromptInstructionsFile {
   return { fileName: "AGENTS.md", text: "Rule: reply in French.", truncated: false, readByCli };
@@ -20,5 +24,12 @@ describe("instructions text in the Codex tool fingerprint", () => {
     const found = file(true);
     expect(fingerprintInstructionsText({ found, file: null }, true)).toBe("Rule: reply in French.");
     expect(fingerprintInstructionsText({ found: null, file: null }, true)).toBeNull();
+  });
+
+  it("keeps the file text for a Codex that is not known to read the file again on each turn", () => {
+    expect(codexRereadsInstructionsFile("0.167.0-alpha.3.2")).toBe(true);
+    expect(codexRereadsInstructionsFile("0.170.1")).toBe(true);
+    expect(codexRereadsInstructionsFile("0.160.1")).toBe(false);
+    expect(codexRereadsInstructionsFile(null)).toBe(false);
   });
 });

@@ -1547,6 +1547,10 @@ export class ProviderRuntime implements ProviderPort {
     });
   }).bind(this);
 
+  cliVersion(provider: AgentProvider): string | null {
+    return this.#cli.get(provider)?.version ?? null;
+  }
+
   readonly ensureProvider = Effect.fn("ProviderRuntime.ensureProvider")(function* (
     this: ProviderRuntime,
     provider: AgentProvider,

@@ -84,6 +84,7 @@ import { isArchivedThreadError, isMissingProviderSessionError, providerLabel } f
 import { toolCatalogNames, visibleDynamicTools } from "./tool-catalog";
 import {
   AGENT_INSTRUCTIONS_FILE_BYTES,
+  codexRereadsInstructionsFile,
   fingerprintInstructionsText,
   missingInstructionFileNames,
   type PromptInstructionsFile,
@@ -189,6 +190,7 @@ export interface ThreadLifecycleOptions {
   computerUseInputRefused?: () => boolean;
   computerUseForegroundInput?: boolean;
   responseStyle?: () => ResponseStyle;
+  codexVersion?: () => string | null;
   memoryReview?: () => boolean;
   skillRevision?: () => boolean;
   sectionTeammates?: (agentId: string) => SectionTeammates | null;
@@ -224,6 +226,7 @@ export class ThreadLifecycle {
   readonly #computerUseInputRefused: () => boolean;
   readonly #computerUseForegroundInput: boolean;
   readonly #responseStyle: () => ResponseStyle;
+  readonly #codexVersion: () => string | null;
   readonly #memoryReview: () => boolean;
   readonly #skillRevision: () => boolean;
   readonly #sectionTeammates: (agentId: string) => SectionTeammates | null;
@@ -269,6 +272,7 @@ export class ThreadLifecycle {
     this.#computerUseInputRefused = options.computerUseInputRefused ?? (() => false);
     this.#computerUseForegroundInput = options.computerUseForegroundInput ?? false;
     this.#responseStyle = options.responseStyle ?? (() => DEFAULT_RESPONSE_STYLE);
+    this.#codexVersion = options.codexVersion ?? (() => null);
     this.#memoryReview = options.memoryReview ?? (() => false);
     this.#skillRevision = options.skillRevision ?? (() => false);
     this.#sectionTeammates = options.sectionTeammates ?? (() => null);
@@ -978,7 +982,10 @@ export class ThreadLifecycle {
     legacySection: SectionTeammates | null = null,
     legacyInstructions = false,
   ): string {
-    const instructionsText = fingerprintInstructionsText(instructionsFile, legacyInstructions);
+    const instructionsText = fingerprintInstructionsText(
+      instructionsFile,
+      legacyInstructions || !codexRereadsInstructionsFile(this.#codexVersion()),
+    );
     const folders = existingAgentFolders(agent);
     const excluded = workspaceExcludedFolders(agent);
     const catalogCommands = configs.flatMap((config) => {

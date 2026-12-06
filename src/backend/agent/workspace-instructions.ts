@@ -1,5 +1,6 @@
 import { chmod, lstat, open, realpath } from "node:fs/promises";
 import { join } from "node:path";
+import { compareReleases } from "@openbot/contracts/cli-version";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   AGENT_INSTRUCTION_FILE_NAMES,
@@ -171,4 +172,10 @@ export function fingerprintInstructionsText(
   legacy = false,
 ): string | null {
   return (legacy ? instructions.found?.text : instructions.file?.text) || null;
+}
+
+const CODEX_REREADS_INSTRUCTIONS_FILE = "0.167.0";
+
+export function codexRereadsInstructionsFile(version: string | null): boolean {
+  return version !== null && compareReleases(version, CODEX_REREADS_INSTRUCTIONS_FILE) >= 0;
 }
