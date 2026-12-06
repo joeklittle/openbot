@@ -1,4 +1,9 @@
-import type { BrowserElement } from "@openbot/contracts/ipc";
+import type {
+  BrowserActionHistoryEntry,
+  BrowserDiagnosticEntry,
+  BrowserElement,
+  BrowserFocus,
+} from "@openbot/contracts/ipc";
 
 const ROLE_TAGS: Readonly<Record<string, readonly string[]>> = {
   button: ["button"],
@@ -28,14 +33,46 @@ function elementLine(element: BrowserElement): string {
   return tokens.join(" ");
 }
 
-export function snapshotElementLines<T extends { elements: BrowserElement[] }>(
+interface SnapshotFields {
+  elements: BrowserElement[];
+  loading?: boolean;
+  truncated?: boolean;
+  focus?: BrowserFocus | null;
+  diagnostics?: BrowserDiagnosticEntry[];
+  actions?: BrowserActionHistoryEntry[];
+}
+
+type DefaultSnapshotKey = "elements" | "loading" | "truncated" | "focus" | "diagnostics" | "actions";
+
+export function snapshotElementLines<T extends SnapshotFields>(
   snapshot: T,
-): Omit<T, "elements"> & { elements: string[]; frames?: Record<string, string> } {
+): Omit<T, DefaultSnapshotKey> & {
+  elements: string[];
+  frames?: Record<string, string>;
+  loading?: true;
+  truncated?: true;
+  focus?: BrowserFocus;
+  diagnostics?: BrowserDiagnosticEntry[];
+  actions?: BrowserActionHistoryEntry[];
+} {
+  const { elements, loading, truncated, focus, diagnostics, actions, ...rest } = snapshot;
   const frames = new Map<string, string>();
-  for (const { frame } of snapshot.elements) if (frame && !frames.has(frame.id)) frames.set(frame.id, frame.url);
+  for (const { frame } of elements) if (frame && !frames.has(frame.id)) frames.set(frame.id, frame.url);
   return {
-    ...snapshot,
-    elements: snapshot.elements.map(elementLine),
+    ...rest,
+    ...(loading ? { loading: true as const } : {}),
+    ...(truncated ? { truncated: true as const } : {}),
+    ...(focus ? { focus } : {}),
+    ...(diagnostics?.length ? { diagnostics } : {}),
+    ...(actions?.length ? { actions } : {}),
+    elements: elements.map(elementLine),
     ...(frames.size > 0 ? { frames: Object.fromEntries(frames) } : {}),
   };
+}
+
+export function actionStatusView<T extends { loading: boolean; focus: BrowserFocus | null }>(
+  status: T,
+): Omit<T, "loading" | "focus"> & { loading?: true; focus?: BrowserFocus } {
+  const { loading, focus, ...rest } = status;
+  return { ...rest, ...(loading ? { loading: true as const } : {}), ...(focus ? { focus } : {}) };
 }

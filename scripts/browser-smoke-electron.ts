@@ -998,7 +998,7 @@ async function main(): Promise<void> {
     ) {
       throw new Error(`V2 iframe text input used the wrong CDP session: ${toolError(frameTyped)}`);
     }
-    const frameTypedActions = toolTextPayload(frameTyped)?.actions;
+    const frameTypedActions = toolTextPayload(frameTyped)?.actions ?? [];
     if (
       !Array.isArray(frameTypedActions) ||
       frameTypedActions.some(

@@ -138,7 +138,7 @@ import {
   isGlobalSearchShortcut,
   isToggleDevToolsShortcut,
 } from "./browser-shortcuts";
-import { snapshotElementLines } from "./browser-snapshot-lines";
+import { actionStatusView, snapshotElementLines } from "./browser-snapshot-lines";
 import {
   agentBrowserSessionKey,
   type BrowserTabOwner,
@@ -2888,7 +2888,7 @@ export class BrowserHost {
           () => Effect.void,
           readActionStatus,
         );
-        return textResult({ answered, ...status });
+        return textResult({ answered, ...("focus" in status ? actionStatusView(status) : status) });
       }),
     close_tab: ({ args }, params) =>
       Effect.gen({ self: this }, function* () {
@@ -3161,9 +3161,9 @@ export class BrowserHost {
         browserToolTimeout(call.args.timeoutMs),
         call.tool === "upload_files" ? hooks.onUploadOperationStarted : undefined,
       );
-    return call.args.snapshot
-      ? snapshotTextResult(yield* run(readActionSnapshot))
-      : textResult(yield* run(readActionStatus));
+    if (call.args.snapshot) return snapshotTextResult(yield* run(readActionSnapshot));
+    const status = yield* run(readActionStatus);
+    return textResult("focus" in status ? actionStatusView(status) : status);
   });
 
   readonly #navigate = Effect.fn("BrowserHost.navigate")(function* <A>(
