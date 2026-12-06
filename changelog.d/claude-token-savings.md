@@ -5,3 +5,4 @@
 - Codex background calls, such as finish checks, memory reviews, summaries and the live voice relay, send a shorter prompt without the skills, permissions, environment and collaboration sections and without the plan tool.
 - Browser snapshots attach a page image for an embedded frame only when the frame fills more than 15% of the visible page, and the automatic image is a JPEG of at most 1568 pixels on its long side. Explicit screenshots do not change.
 - Teammate messages no longer repeat rules that the agent instructions already give, and a turn that starts with several teammate messages writes their shared rules once.
+- Notes that continue an unfinished request are shorter: they state the approval and stop rule once and no longer repeat the language rule.

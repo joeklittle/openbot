@@ -2,8 +2,13 @@ import type { QueueDelivery } from "@openbot/contracts/ipc";
 import { describe, expect, it } from "vitest";
 import {
   combinedPromptInput,
+  compactionContinuationPrompt,
   type DeliveryPromptSources,
   deliveryPromptInput,
+  finishCheckContinuationPrompt,
+  nextStepContinuationPrompt,
+  planContinuationPrompt,
+  providerExitContinuationPrompt,
   teammatePrompts,
 } from "./delivery-content";
 
@@ -95,5 +100,32 @@ describe("teammate delivery text", () => {
   it("keeps each message whole when nothing repeats", () => {
     const one = teammate("m-1", "ada", "Check the build.");
     expect(combinedPromptInput([one], [], agentNames, [])).toEqual(one);
+  });
+});
+
+describe("continuation notes", () => {
+  const position = { current: 2, limit: 30, last: false };
+  const notes = {
+    plan: planContinuationPrompt([{ text: "Write the report", status: "pending" }], position),
+    nextStep: nextStepContinuationPrompt(position),
+    finishCheck: finishCheckContinuationPrompt("The report has no totals.", position),
+    compaction: compactionContinuationPrompt(),
+    providerExit: providerExitContinuationPrompt(),
+  };
+
+  it("give the approval and stop rule once, without the language line", () => {
+    for (const [name, note] of Object.entries(notes)) {
+      expect(note.split("does not approve a risky action").length - 1, name).toBe(1);
+      expect(note.split("end your turn").length - 1, name).toBe(name === "finishCheck" ? 2 : 1);
+      expect(note, name).toContain("need the user's input or approval, or are blocked");
+      expect(note, name).not.toContain("language of the user's chat messages");
+    }
+  });
+
+  it("keep the already-done exit where the note had it", () => {
+    expect(notes.nextStep).toContain("If the request is already done, or you must wait");
+    expect(notes.compaction).toContain("If the request is already done, or you must wait");
+    expect(notes.plan).not.toContain("already done, or you must wait");
+    expect(notes.finishCheck).toContain("your last answer stays correct, and end your turn");
   });
 });
