@@ -106,7 +106,7 @@ describe("teammate delivery text", () => {
 describe("continuation notes", () => {
   const position = { current: 2, limit: 30, last: false };
   const notes = {
-    plan: planContinuationPrompt([{ text: "Write the report", status: "pending" }], position),
+    plan: planContinuationPrompt([{ id: "step-1", text: "Write the report", status: "pending" }], position),
     nextStep: nextStepContinuationPrompt(position),
     finishCheck: finishCheckContinuationPrompt("The report has no totals.", position),
     compaction: compactionContinuationPrompt(),
