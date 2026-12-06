@@ -19,3 +19,4 @@
 - Browser snapshots and action results leave out loading, truncated, focus, diagnostics and actions when they are at their default value.
 - Memory update blocks no longer repeat the memory rules and the byte limit of the full block, and the home skill list gives the skills folder once instead of a path on each skill.
 - A Codex session continues when you edit the AGENTS.md file that Codex reads by itself. Codex reads the new text on the next turn, so OpenBot does not start a new session with a handoff.
+- OpenCode and Antigravity sessions with a large context window start a new session with a history handoff at 200K tokens, instead of at 80 percent of the window. With a 1M-token window, sessions previously grew to more than 600K tokens and sent all of it again on each tool step.

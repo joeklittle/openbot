@@ -202,7 +202,7 @@ function handle(message) {
   if (message.method === "session/prompt") {
     const text = params.prompt.map((block) => block.text ?? "").join("");
     log({ sessionId: params.sessionId, length: text.length, text });
-    const used = text.includes("usage-high") ? 900000 : text.includes("usage-drop") ? 1000 : 400000;
+    const used = text.includes("usage-high") ? 250000 : text.includes("usage-drop") ? 1000 : 150000;
     write({ method: "session/update", params: { sessionId: params.sessionId, update: { sessionUpdate: "usage_update", used, size: 1000000 } } });
     write({ method: "session/update", params: { sessionId: params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } } } });
     return write({ id: message.id, result: { stopReason: "end_turn" } });
