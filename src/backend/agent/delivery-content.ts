@@ -483,9 +483,8 @@ export function deliveryPromptInput(context: DeliveryContext, sources: DeliveryP
           routine
             ? `This replies to a message you sent in a run of your routine "${routine.routineName}". That run has ended, so its task is below. Continue that task from this result now: do its next steps, such as a request to the next teammate, before you end this turn. ${externalChatResult ?? "Then give the result to the user naturally, starting with the teammate's name."}`
             : `This replies to a message you sent. ${externalChatResult ?? "Give the result to the user naturally, starting with the teammate's name."}`,
-          "For partial or blocked work, you still own the request: finish the rest yourself, with a follow-up, or with a better teammate; do not repeat a failed call unchanged. Give the user the blocker and its Unblock action only when the user must act. When OpenBot has a plugin for the service and it is not in your tools, call openbot.suggest_marketplace_app and end your answer with the next field of its result.",
+          "For partial or blocked work, you still own the request: finish the rest yourself, with a follow-up, or with a better teammate; do not repeat a failed call unchanged. Give the user the blocker and its Unblock action only when the user must act.",
           `Reply to the teammate only for another requested action or new information that unblocks its work, with replyToMessageId "${delivery.messageId}", never with the same request or an acknowledgement.`,
-          USER_LANGUAGE_LINE,
         ]
       : delivery.expectsReply === false
         ? [
@@ -494,12 +493,11 @@ export function deliveryPromptInput(context: DeliveryContext, sources: DeliveryP
             sources.externalChat
               ? `OpenBot posts your written answer in the external chat of this turn. When nothing in it is for the people in that chat, answer only ${QUIET_ANSWER}: nothing is posted.`
               : `When nothing in it is for the user, call the ${ROUTINE_NO_UPDATE_TOOL} tool instead of a written answer.`,
-            USER_LANGUAGE_LINE,
           ]
         : [
             `Finish the whole request, then send a concise result to ${senderName} with openbot.send_message: recipientAgentIds ["${senderAgentId}"], replyToMessageId "${delivery.messageId}", expectsReply false.`,
             "When something fails, find the cause and try other ways first. Status: blocked only when the sender or the user must act.",
-            `${RESULT_FORMAT} When blocked, add Unblock: <the one action that unblocks the task>; when OpenBot has a plugin for the service and it is not in your tools, call openbot.suggest_marketplace_app, and that action is the next field of its result.`,
+            `${RESULT_FORMAT} When blocked, add Unblock: <the one action that unblocks the task>.`,
             "Never acknowledge without a Status line.",
             sources.externalChat
               ? EXTERNAL_CHAT_ANSWER
@@ -761,7 +759,9 @@ export function combinedPromptInput(
 ): DeliveryInputItem[] {
   const [only] = inputs;
   if (inputs.length === 1 && only && unanswered.length === 0 && stillWorking.length === 0) return only;
-  const texts = inputs.flatMap((items) => items.flatMap((item) => (item.type === "text" ? [item.text] : [])));
+  const texts = withoutRepeatedTeammateRules(
+    inputs.flatMap((items) => items.flatMap((item) => (item.type === "text" ? [item.text] : []))),
+  );
   const namesOf = (agentIds: readonly string[]) => agentIds.map((agentId) => agentNames.get(agentId) ?? agentId);
   const names = namesOf(unanswered);
   const working = namesOf(stillWorking);
@@ -774,6 +774,37 @@ export function combinedPromptInput(
     .filter(Boolean)
     .join("\n\n");
   return [{ type: "text", text }, ...inputs.flatMap((items) => items.filter((item) => item.type !== "text"))];
+}
+
+const SHARED_RULES_NOTE =
+  "The rules that this message shares with an earlier message of this turn are written only in that earlier message, and apply here too.";
+
+const MESSAGE_IDENTITY_LINE = new RegExp(`^(?:${TEAMMATE_HEADER} |Message ID: |This replies to message: )`);
+
+function withoutRepeatedTeammateRules(texts: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return texts.map((text) => {
+    const separator = text.indexOf(`\n${COLLABORATOR_SEPARATOR}\n`);
+    if (!text.startsWith(TEAMMATE_HEADER) || separator < 0) return text;
+    let inRoutineTask = false;
+    let noted = false;
+    const preamble = text
+      .slice(0, separator)
+      .split("\n")
+      .flatMap((line) => {
+        if (line === ROUTINE_TASK_START) inRoutineTask = true;
+        const always = inRoutineTask || line === NO_ANSWER_LINE || MESSAGE_IDENTITY_LINE.test(line);
+        if (line === ROUTINE_TASK_END) inRoutineTask = false;
+        if (always || !seen.has(line)) {
+          if (!always) seen.add(line);
+          return [line];
+        }
+        if (noted) return [];
+        noted = true;
+        return [SHARED_RULES_NOTE];
+      });
+    return `${preamble.join("\n")}${text.slice(separator)}`;
+  });
 }
 
 export function displayMessageReferences(
