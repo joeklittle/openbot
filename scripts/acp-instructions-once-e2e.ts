@@ -210,6 +210,14 @@ try {
     );
     await turn("three", false);
     await turn("four", false);
+    await runCauseEffect(
+      client.request(
+        "thread/resume",
+        { threadId: thread, ...threadParams(model, INSTRUCTIONS), memoryContext: { ...edited, storedCount: 12 } },
+        (v) => v,
+      ),
+    );
+    await turn("count-only", false);
     await turn("/review", false);
     await turn("after-command", false);
     await turn("compact-now", false);
@@ -235,6 +243,7 @@ try {
       "memory: the update has only the change.",
     );
     assert.deepEqual(contextOf("four"), [], "memory: the update is sent once.");
+    assert.deepEqual(contextOf("count-only"), [], "memory: a new stored count alone sends no block.");
     assert.deepEqual(contextOf("/review"), [], "memory: a slash command gets no blocks.");
     assert.ok(
       contextOf("after-command")[0]?.startsWith("<openbot_saved_memories>"),

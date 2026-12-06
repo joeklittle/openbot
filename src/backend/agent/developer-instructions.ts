@@ -306,8 +306,8 @@ export function memoryContextUpdate(delivered: MemoryContext | null, current: Me
   });
   const kept = new Set(current.memories.map((memory) => memory.id));
   const removed = delivered.memories.filter((memory) => !kept.has(memory.id)).map((memory) => memory.id);
+  if (changed.length === 0 && removed.length === 0 && current.limit === delivered.limit) return null;
   const count = memoryCountLine(current);
-  if (changed.length === 0 && removed.length === 0 && count === memoryCountLine(delivered)) return null;
   const update = [
     MEMORY_UPDATE_START,
     `Your essential saved memories changed after the last saved-memory block. ${MEMORY_LABEL}`,
