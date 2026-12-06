@@ -193,7 +193,7 @@ class HostFailure extends Schema.TaggedError<HostFailure>()("AgentDatabaseHostFa
   }
 }
 
-function cellValue(value: unknown, maxCellChars: number): AgentDatabaseValue {
+export function cellValue(value: unknown, maxCellChars: number): AgentDatabaseValue {
   if (value === null || value === undefined) return null;
   if (value instanceof Uint8Array) return { blobBytes: value.byteLength };
   if (typeof value === "bigint") {
@@ -201,7 +201,9 @@ function cellValue(value: unknown, maxCellChars: number): AgentDatabaseValue {
   }
   if (typeof value === "number") return value;
   const text = String(value);
-  return text.length > maxCellChars ? `${text.slice(0, maxCellChars)}…` : text;
+  if (text.length <= maxCellChars) return text;
+  const characters = Array.from(text);
+  return characters.length > maxCellChars ? `${characters.slice(0, maxCellChars).join("")}…` : text;
 }
 
 function readRows(

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { cellValue } from "../agent-data/agent-database-host";
+import { AGENT_QUERY_LIMITS } from "../agent-data/agent-database-protocol";
 import { readResult } from "./data-tools";
 
 describe("query_data answer", () => {
@@ -22,5 +24,13 @@ describe("query_data answer", () => {
     const answer = readResult({ columns: ["body"], rows: [[cut]], truncated: false });
     expect(answer).toMatchObject({ note: expect.stringContaining("substr(column, 501, 500)") });
     expect(readResult({ columns: ["body"], rows: [["ends with …"]], truncated: false })).not.toHaveProperty("note");
+  });
+
+  it("cuts a value at characters, as SQLite substr counts them", () => {
+    const text = `${"😀".repeat(10)}${"x".repeat(600)}`;
+    const cut = cellValue(text, AGENT_QUERY_LIMITS.maxCellChars);
+    expect(cut).toBe(`${Array.from(text).slice(0, 500).join("")}…`);
+    expect(readResult({ columns: ["body"], rows: [[cut]], truncated: false })).toHaveProperty("note");
+    expect(cellValue("x".repeat(500), AGENT_QUERY_LIMITS.maxCellChars)).toBe("x".repeat(500));
   });
 });

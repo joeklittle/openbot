@@ -86,7 +86,10 @@ const CUT_CELL_NOTE = `A text value that ends with … was cut at ${AGENT_QUERY_
 function hasCutCell(result: AgentDatabaseQueryResult): boolean {
   return result.rows.some((row) =>
     row.some(
-      (cell) => typeof cell === "string" && cell.length === AGENT_QUERY_LIMITS.maxCellChars + 1 && cell.endsWith("…"),
+      (cell) =>
+        typeof cell === "string" &&
+        cell.endsWith("…") &&
+        Array.from(cell).length === AGENT_QUERY_LIMITS.maxCellChars + 1,
     ),
   );
 }
