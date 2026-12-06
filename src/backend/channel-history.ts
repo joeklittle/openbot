@@ -4,6 +4,7 @@ import {
   type ChannelMessage,
   type ChannelPage,
   type ChannelTask,
+  type ConversationMessage,
   type ConversationMessageSender,
   channelBrowserAgent,
   channelRoutingConversationEvent,
@@ -152,44 +153,98 @@ export type ChannelHistoryPage = Pick<
   "channel" | "messages" | "tasks" | "olderCursor" | "throughSequence"
 >;
 
-function historyMessage({
-  id,
-  channelId,
-  sequence,
-  author,
-  taskId,
-  superseded,
-  message,
-}: ChannelMessage): ChannelMessage & { answeredBy?: ConversationMessageSender } {
+interface HistoryMessage {
+  id: string;
+  sequence: number;
+  author: ChannelMessage["author"];
+  taskId?: string;
+  superseded?: true;
+  answeredBy?: ConversationMessageSender;
+  message: Pick<ConversationMessage, "text" | "createdAt"> &
+    Partial<
+      Pick<
+        ConversationMessage,
+        "status" | "itemType" | "source" | "replyToMessageId" | "attachments" | "questionPrompt"
+      >
+    >;
+}
+
+type HistoryTask = Pick<
+  ChannelTask,
+  | "id"
+  | "rootTaskId"
+  | "ownerAgentId"
+  | "requestMessageId"
+  | "instruction"
+  | "expectedResult"
+  | "sourceMessageIds"
+  | "state"
+  | "revision"
+  | "assignmentCount"
+> &
+  Partial<
+    Pick<
+      ChannelTask,
+      "parentTaskId" | "attachmentDraftIds" | "dependencies" | "resources" | "error" | "seenDependencies"
+    >
+  >;
+
+function historyMessage({ id, sequence, author, taskId, superseded, message }: ChannelMessage): HistoryMessage {
   const answeredBy = message.uiBlock?.state.respondedBy;
   return {
     id,
-    channelId,
     sequence,
     author,
-    taskId,
-    superseded,
+    ...(taskId ? { taskId } : {}),
+    ...(superseded ? { superseded: true as const } : {}),
     ...(answeredBy ? { answeredBy } : {}),
     message: {
-      id: message.id,
-      author: message.author,
       text: message.text,
       createdAt: message.createdAt,
-      status: message.status,
-      itemType: message.itemType,
-      source: message.source,
-      replyToMessageId: message.replyToMessageId,
-      attachments: message.attachments,
-      questionPrompt: message.questionPrompt,
+      ...(message.status === "completed" ? {} : { status: message.status }),
+      ...(message.itemType ? { itemType: message.itemType } : {}),
+      ...(message.source ? { source: message.source } : {}),
+      ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
+      ...(message.attachments?.length ? { attachments: message.attachments } : {}),
+      ...(message.questionPrompt ? { questionPrompt: message.questionPrompt } : {}),
     },
   };
 }
 
-export function boundedHistoryPage(page: ChannelHistoryPage): ChannelHistoryPage & {
+function historyTask(task: ChannelTask): HistoryTask {
+  const {
+    channelId: _channelId,
+    parentTaskId,
+    attachmentDraftIds,
+    dependencies,
+    resources,
+    error,
+    seenDependencies,
+    ...rest
+  } = task;
+  return {
+    ...rest,
+    instruction: cutText(task.instruction),
+    expectedResult: cutText(task.expectedResult),
+    ...(parentTaskId ? { parentTaskId } : {}),
+    ...(attachmentDraftIds.length ? { attachmentDraftIds } : {}),
+    ...(dependencies.length ? { dependencies } : {}),
+    ...(resources.length ? { resources } : {}),
+    ...(error ? { error } : {}),
+    ...(seenDependencies?.length ? { seenDependencies } : {}),
+  };
+}
+
+export function boundedHistoryPage(page: ChannelHistoryPage): {
+  channel: { id: string; name: string };
+  messages: HistoryMessage[];
+  tasks: HistoryTask[];
+  olderCursor: ChannelHistoryPage["olderCursor"];
+  throughSequence: ChannelHistoryPage["throughSequence"];
   cutMessages: { messageId: string; totalCharacters: number }[];
 } {
   const cutMessages: { messageId: string; totalCharacters: number }[] = [];
-  const cut = (message: ChannelMessage): ChannelMessage => {
+  const cut = (message: ChannelMessage): HistoryMessage => {
     const shown = historyMessage(message);
     const text = shown.message.text;
     if (text.length <= HISTORY_MESSAGE_CHARACTERS) return shown;
@@ -204,7 +259,7 @@ export function boundedHistoryPage(page: ChannelHistoryPage): ChannelHistoryPage
       },
     };
   };
-  const kept: ChannelMessage[] = [];
+  const kept: HistoryMessage[] = [];
   let size = 0;
   for (const message of [...page.messages].reverse()) {
     const shown = cut(message);
@@ -218,9 +273,9 @@ export function boundedHistoryPage(page: ChannelHistoryPage): ChannelHistoryPage
   }
   const taskIds = new Set(kept.flatMap((message) => (message.taskId ? [message.taskId] : [])));
   return {
-    channel: page.channel,
+    channel: { id: page.channel.id, name: page.channel.name },
     messages: kept,
-    tasks: page.tasks.filter((task) => taskIds.has(task.id)).map(cutTask),
+    tasks: page.tasks.filter((task) => taskIds.has(task.id)).map(historyTask),
     olderCursor: kept.length < page.messages.length ? (kept[0]?.sequence ?? page.olderCursor) : page.olderCursor,
     throughSequence: page.throughSequence,
     cutMessages,
@@ -268,10 +323,6 @@ export function isMemberThinking({ message }: ChannelMessage): boolean {
 
 function cutText(text: string): string {
   return text.length > HISTORY_TASK_CHARACTERS ? `${text.slice(0, HISTORY_TASK_CHARACTERS)}…` : text;
-}
-
-function cutTask(task: ChannelTask): ChannelTask {
-  return { ...task, instruction: cutText(task.instruction), expectedResult: cutText(task.expectedResult) };
 }
 
 export function assignmentText(
