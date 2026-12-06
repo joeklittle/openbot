@@ -1298,6 +1298,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       rotatesSession: (agentId, threadId) => this.#threads.rotatesSession(agentId, threadId),
       isStopping: () => this.#stopping,
       compacted: (threadId) => {
+        this.#tools.contextCompacted(threadId);
         this.channels.contextCompacted(threadId);
         this.messaging.contextCompacted(threadId);
       },

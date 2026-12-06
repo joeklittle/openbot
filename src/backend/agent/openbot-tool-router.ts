@@ -267,11 +267,14 @@ import {
   deferredCallArgumentsError,
   deferredNullValueError,
   discoverTools,
+  emptyToolSchemasGiven,
   givesBrowserSchemas,
   mayNameMcpTool,
   namesInSearch,
   OPENCODE_DEFERRED_MCP_NOTE,
+  rememberToolSchemasGiven,
   resolveDeferredTool,
+  type ToolSchemasGiven,
   UnknownToolNamesError,
 } from "./tool-catalog";
 import { ToolOperationFailed, toolStep, toToolOperationFailed } from "./tool-operation";
@@ -602,6 +605,7 @@ export class OpenBotToolRouter {
   readonly #hooks: OpenBotToolRouterHooks;
   readonly #interruptTool: AgentInterruptTool;
   readonly #browserSchemasGiven = new Set<string>();
+  readonly #toolSchemasGiven = new Map<string, ToolSchemasGiven>();
 
   constructor(options: OpenBotToolRouterOptions) {
     this.#history = new HistoryTools({
@@ -742,7 +746,7 @@ export class OpenBotToolRouter {
               let result: ReturnType<typeof discoverTools>;
               try {
                 this.#requireAgent(agentId);
-                result = discoverTools(params, client.provider);
+                result = discoverTools(params, client.provider, this.#schemasGiven(params.threadId));
               } catch (error) {
                 client.respond(
                   request.id,
@@ -757,6 +761,7 @@ export class OpenBotToolRouter {
                 return;
               }
               if (givesBrowserSchemas(result)) this.#browserSchemasGiven.add(params.threadId);
+              rememberToolSchemasGiven(this.#schemasGiven(params.threadId), result);
               const signIns = yield* this.#searchSignIns(agentId, params);
               if (request.signal?.aborted || !client.running) return;
               const deferredMcp =
@@ -3351,13 +3356,25 @@ export class OpenBotToolRouter {
   #withBrowserPrimer(threadId: string, result: DynamicToolResult): DynamicToolResult {
     if (this.#browserSchemasGiven.has(threadId)) return result;
     this.#browserSchemasGiven.add(threadId);
+    const primer = browserToolsPrimer();
+    rememberToolSchemasGiven(this.#schemasGiven(threadId), primer);
     return {
       ...result,
-      contentItems: [
-        ...result.contentItems,
-        { type: "inputText", text: JSON.stringify({ browserTools: browserToolsPrimer() }) },
-      ],
+      contentItems: [...result.contentItems, { type: "inputText", text: JSON.stringify({ browserTools: primer }) }],
     };
+  }
+
+  #schemasGiven(threadId: string): ToolSchemasGiven {
+    const known = this.#toolSchemasGiven.get(threadId);
+    if (known) return known;
+    const given = emptyToolSchemasGiven();
+    this.#toolSchemasGiven.set(threadId, given);
+    return given;
+  }
+
+  contextCompacted(threadId: string): void {
+    this.#browserSchemasGiven.delete(threadId);
+    this.#toolSchemasGiven.delete(threadId);
   }
 
   #channelBrowserRefusal(threadId: string, agentId: string): DynamicToolResult | null {

@@ -338,6 +338,26 @@ export function givesBrowserSchemas(result: ReturnType<typeof discoverTools>): b
   return result.tools.some((tool) => "inputSchema" in tool && tool.name.startsWith(`${OPENBOT_BROWSER_NAMESPACE}.`));
 }
 
+export const SCHEMA_GIVEN_EARLIER_NOTE =
+  "Schema given earlier in this conversation. Call openbot.tool_describe for this tool to get it again.";
+
+export interface ToolSchemasGiven {
+  readonly schemas: Set<string>;
+  readonly guidance: Set<string>;
+}
+
+export function emptyToolSchemasGiven(): ToolSchemasGiven {
+  return { schemas: new Set(), guidance: new Set() };
+}
+
+export function rememberToolSchemasGiven(
+  given: ToolSchemasGiven,
+  result: { readonly tools: readonly { readonly name: string }[]; readonly guidance?: readonly string[] },
+): void {
+  for (const tool of result.tools) if ("inputSchema" in tool) given.schemas.add(tool.name);
+  for (const text of result.guidance ?? []) given.guidance.add(text);
+}
+
 function requireTool(name: string, catalog = BUILTIN_TOOL_CATALOG) {
   const tool = catalog.find((entry) => entry.name === name);
   if (!tool) throw new Error(sourceText("error.agent.toolRequestInvalid"));
@@ -529,7 +549,11 @@ function toolGuidanceFor(entries: readonly (typeof BUILTIN_TOOL_CATALOG)[number]
   return [...new Set(entries.flatMap((entry) => toolGuidance(entry.namespace, entry.tool)))];
 }
 
-export function discoverTools(params: DynamicToolCallParams, provider: AgentProviderId) {
+export function discoverTools(
+  params: DynamicToolCallParams,
+  provider: AgentProviderId,
+  given: ToolSchemasGiven = emptyToolSchemasGiven(),
+) {
   const catalog = catalogFor(provider);
   if (params.tool === "tool_search") {
     const search = searchTerms(params);
@@ -572,11 +596,13 @@ export function discoverTools(params: DynamicToolCallParams, provider: AgentProv
       ready.add(BROWSER_SCRIPT_TOOL);
     }
     const tools = found.map(({ entry }) =>
-      ready.has(entry)
-        ? { name: entry.name, description: entry.description, inputSchema: entry.inputSchema }
-        : { name: entry.name, description: entry.description.slice(0, 180) },
+      !ready.has(entry)
+        ? { name: entry.name, description: entry.description.slice(0, 180) }
+        : given.schemas.has(entry.name)
+          ? { name: entry.name, description: entry.description.slice(0, 180), schema: SCHEMA_GIVEN_EARLIER_NOTE }
+          : { name: entry.name, description: entry.description, inputSchema: entry.inputSchema },
     );
-    const guidance = toolGuidanceFor([...ready]);
+    const guidance = toolGuidanceFor([...ready]).filter((text) => !given.guidance.has(text));
     const result = {
       ...(ready.size > 0 ? { call: CALL_NOTE } : {}),
       tools,
