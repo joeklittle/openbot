@@ -574,7 +574,25 @@ export const COMMANDCODE_ACP_FLAVOR: AcpFlavor = {};
  * with "Invalid params", the message `Session not found: <id>` and `{ session_id: <id> }`. Only that
  * session counts: a wrong config value is also "Invalid params".
  */
+const VIBE_TRANSIENT_FAILURES: ReadonlyArray<readonly [RegExp, CauseCode]> = [
+  [/\bproduced no output within \d+ seconds\b/iu, "timeout"],
+  [/\bserver disconnected without sending a response\b|\bpeer closed connection\b/iu, "network"],
+  [/\bAPI error occurred: Status 5\d\d\b/iu, "provider_unavailable"],
+];
+
+/**
+ * Vibe reports a hung or dropped Mistral request as a JSON-RPC internal error, which would otherwise
+ * read as `provider_internal_error`. That cause does not carry a turn that already ran tools over to
+ * the next backup model, so the agent stopped mid-task. These are transient, so name them as such.
+ */
+function vibeFailureCause(error: unknown): CauseCode | null {
+  if (!(error instanceof Error)) return null;
+  const text = errorText(error);
+  return VIBE_TRANSIENT_FAILURES.find(([pattern]) => pattern.test(text))?.[1] ?? null;
+}
+
 export const MISTRAL_ACP_FLAVOR: AcpFlavor = {
+  failureCause: vibeFailureCause,
   sessionNotFound: (error, sessionId) =>
     error.code === -32602 ? isRecord(error.data) && error.data.session_id === sessionId : null,
   workspaceAsAdditionalDirectory: true,

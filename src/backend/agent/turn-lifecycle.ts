@@ -190,6 +190,7 @@ export const FAILOVER_CAUSES: ReadonlySet<CauseCode> = new Set([
   "model_not_found",
   "invalid_request",
   "provider_internal_error",
+  "provider_exited",
 ]);
 
 const CODEX_SAFETY_BLOCKS: ReadonlySet<string> = new Set(["cyberPolicy", "misalignmentPolicyViolation"]);
@@ -224,14 +225,13 @@ function isRefusedGeminiToken(provider: string | undefined, message: string): bo
   return provider === "antigravity" && GEMINI_INVALID_CREDENTIALS.test(message);
 }
 
-export const CONTINUE_CAUSES: ReadonlySet<CauseCode> = new Set([
-  "authentication",
-  "provider_unavailable",
-  "rate_limit",
-  "network",
-  "timeout",
-  "stalled",
-]);
+// A turn that already ran tools carries its work to the next backup model for every failover cause.
+// This used to be a short allow-list, so each new transient error text from a provider (Mistral's
+// "no output within 120 seconds") left agents idle mid-task. usage_limit has its own path
+// (spentAfterWork); causes that a backup cannot fix are never in FAILOVER_CAUSES.
+export const CONTINUE_CAUSES: ReadonlySet<CauseCode> = new Set(
+  [...FAILOVER_CAUSES].filter((cause) => cause !== "usage_limit"),
+);
 const POOL_PASS_OVER_CAUSES: ReadonlySet<CauseCode> = new Set([
   "usage_limit",
   "provider_unavailable",
