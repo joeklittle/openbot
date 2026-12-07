@@ -409,14 +409,16 @@ export function requestedBackupModels(
   request: AgentBackupModels | null,
   modelsOf: (choice: Pick<AgentModelChoice, "provider" | "providerAccountId">) => AgentModelOption[],
   accounts: ProviderAccountRows,
-  own: AgentModelChoice,
+  _own: AgentModelChoice,
   statuses: readonly ProviderStatusRow[],
   saved: AgentBackupModels | null | undefined,
 ): AgentBackupModels | null {
   if (request === null) return null;
   const order: AgentBackupModelChoice[] = [];
   const add = (choice: AgentBackupModelChoice) => {
-    if (![own, ...order].some((other) => sameAgentModelChoice(other, choice))) order.push(choice);
+    // Keep every requested backup, the agent's own model included: failover already skips the
+    // model the agent is on, and the entry must survive for when the agent runs on another one.
+    if (!order.some((other) => sameAgentModelChoice(other, choice))) order.push(choice);
   };
   for (const { provider, model, providerAccountId, reasoningEffort } of request.order) {
     const rows = accounts(provider);
