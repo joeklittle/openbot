@@ -49,6 +49,11 @@ export interface DynamicIslandPresentationInput {
   failedTurns: Record<string, string | undefined>;
   quietAgentIds?: ReadonlySet<string>;
   hiddenAgentIds?: ReadonlySet<string>;
+  /**
+   * Agents the owner muted in the sidebar. Their work, new messages and failed turns stay off the island, as
+   * they stay off the sidebar; a question, takeover or approval they wait on still shows.
+   */
+  mutedAgentIds?: readonly string[];
 }
 
 export interface DynamicIslandAgentSource {
@@ -124,7 +129,9 @@ export function createDynamicIslandPresentation(
   }
   if (attention?.mode === "failed") return { serverId: input.serverId, mode: "failed", item: attention.item };
 
-  const working = visibleAgents
+  const muted = new Set(input.mutedAgentIds);
+  const heardAgents = visibleAgents.filter((agent) => !muted.has(agent.id));
+  const working = heardAgents
     .filter((agent) => isAgentWorking(agent.id, input))
     .slice(0, 3)
     .map((agent) => ({
@@ -134,7 +141,7 @@ export function createDynamicIslandPresentation(
     }));
   if (working.length > 0) return { serverId: input.serverId, mode: "working", working };
 
-  const listedAgents = visibleAgents.filter((agent) => !input.hiddenAgentIds?.has(agent.id));
+  const listedAgents = heardAgents.filter((agent) => !input.hiddenAgentIds?.has(agent.id));
   const message = latestUnreadMessage(input, listedAgents);
   if (message) {
     return {
@@ -267,9 +274,10 @@ function collectAttention(
       },
     });
   }
+  const muted = new Set(input.mutedAgentIds);
   for (const [agentId, turnId] of Object.entries(input.failedTurns)) {
     const agent = agentsById.get(agentId);
-    if (!agent || !turnId) continue;
+    if (!agent || !turnId || muted.has(agentId)) continue;
     const delivery = input.queues[agentId]?.deliveries.find(
       (candidate) => candidate.status === "failed" && candidate.turnId === turnId,
     );
