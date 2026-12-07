@@ -402,6 +402,7 @@ import { createNearIntentsGateway } from "./near-intents-gateway";
 import { NearWalletService } from "./near-wallet-service";
 import { NEAR_PASSKEY_WALLET_ORIGIN, NearOwnerSigning, nearPasskeyPageOrigin } from "./near-wallet-signing";
 import { NearWalletStore } from "./near-wallet-store";
+import { agentEventAgentIds, createNewAgentMuting } from "./new-agent-muting";
 import { NotificationPreferenceStore } from "./notification-preference-store";
 import { OnePasswordConnectorService } from "./onepassword-connector-service";
 import { OnePasswordConnectorStore } from "./onepassword-connector-store";
@@ -2529,6 +2530,21 @@ export async function createApplicationServices({
   service.on("event", (event) => {
     if (event.type === "agents-changed") Effect.runFork(automation.requestSync());
   });
+  const muteNewAgents = createNewAgentMuting({
+    knownAgentIds: service.listAgents().map((agent) => agent.id),
+    agentExists: (agentId) => service.listAgents().some((agent) => agent.id === agentId),
+    hasLevel: (agentId) => agentNotificationLevels.levels(OWNER_NOTIFICATION_KEY).has(agentId),
+    mute: (agentId) =>
+      Effect.runFork(
+        agentNotificationLevels.set(OWNER_NOTIFICATION_KEY, { agentId, level: "nothing" }).pipe(
+          Effect.tap(() => Effect.sync(() => logger.info(`New agent ${agentId} starts muted.`))),
+          Effect.catchCause((cause) =>
+            Effect.sync(() => logger.warn(`New agent ${agentId} could not be muted.`, toLogValue(cause))),
+          ),
+        ),
+      ),
+  });
+  service.on("event", (event) => muteNewAgents(agentEventAgentIds(event)));
   teardown.push(TEARDOWN_ORDER.automation, "the automation server", () => Effect.runPromise(automation.stop()));
   const stopHandoff = (agentId: string, deliveryId: string) => {
     const found = mailbox.getDelivery(deliveryId)?.delivery;
