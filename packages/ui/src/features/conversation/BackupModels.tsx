@@ -172,8 +172,7 @@ export function BackupModelsPage(props: BackupModelsPageProps) {
         ? { ...option, state: "unavailable" as const }
         : option;
     });
-  const addable = () =>
-    backupModelOptions(props.source, [props.own, ...order()]).filter((option) => option.state !== "unavailable");
+  const addable = () => backupModelOptions(props.source, order()).filter((option) => option.state !== "unavailable");
   const save = (next: AgentBackupModels) =>
     props.onChange(
       next.automatic || next.order.length > 0
