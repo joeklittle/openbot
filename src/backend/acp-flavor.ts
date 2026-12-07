@@ -14,7 +14,7 @@ import type { GeneratedMediaKind } from "./agent/image-generation";
 import { PLAN_APPROVE, PLAN_STOP, PLAN_UNANSWERED, planApprovalQuestion } from "./agent/plan-approval";
 import { enableCursorMcpServers } from "./cursor-mcp-disabled";
 import { grokMediaItem, grokMediaKind, grokMediaToolKind } from "./grok-media";
-import { grokMcpServerName } from "./mcp-provider-shapes";
+import { type AcpMcpServer, grokMcpServerName } from "./mcp-provider-shapes";
 import { isRecord, type ThreadItem } from "./protocol";
 
 interface AcpRetryNotice {
@@ -172,6 +172,11 @@ export interface AcpFlavor {
   mcpConnectLimitMs?: number;
   mcpListLimit?: { ms: number; since: string };
   relayStdioMcpServers?: true | "unconfined";
+  /**
+   * The agent ignores the mcpServers sent with session/new and reads its servers from a settings file
+   * named by `env`, when a session opens. Needs sessionProcesses: each session gets its own file.
+   */
+  mcpSettingsFile?: { env: string; content(servers: readonly AcpMcpServer[]): string };
   mcpServerFailure?(method: string, params: DynamicRecord): AcpMcpServerFailure | null;
   mcpServerName?(name: string): string;
   ownMcpServerNames?(cwd: string, argv: readonly string[]): readonly string[];
@@ -217,8 +222,36 @@ const COPILOT_PLAN_USED_UP =
   /^\s*(?:Add a payment method to continue\.?|Error: You have exceeded your monthly quota\b[^\n]*)\s*$/u;
 const COPILOT_PLAN_USED_UP_TEXT = /\bAdd a payment method to continue\b|\bexceeded your monthly quota\b/u;
 
+/** Cline's cline_mcp_settings.json shape: `{ mcpServers: { name: { transport } } }`. */
+export function clineMcpSettings(servers: readonly AcpMcpServer[]): string {
+  const pairs = (entries: Array<{ name: string; value: string }>) =>
+    Object.fromEntries(entries.map((entry) => [entry.name, entry.value]));
+  const mcpServers = Object.fromEntries(
+    servers.map((server) => [
+      server.name,
+      "type" in server
+        ? { transport: { type: "streamableHttp", url: server.url, headers: pairs(server.headers) } }
+        : {
+            transport: {
+              type: "stdio",
+              command: server.command,
+              args: server.args,
+              ...(server.cwd ? { cwd: server.cwd } : {}),
+              env: pairs(server.env),
+            },
+          },
+    ]),
+  );
+  return JSON.stringify({ mcpServers }, null, 2);
+}
+
 export const CLINE_ACP_FLAVOR: AcpFlavor = {
   subagentTools: ["spawn_agent"],
+  // Cline 3.x ignores ACP mcpServers and loads only its settings file, so OpenBot runs one Cline per
+  // session, relays stdio servers (with the calling agent's id) and names a per-session file.
+  sessionProcesses: true,
+  relayStdioMcpServers: true,
+  mcpSettingsFile: { env: "CLINE_MCP_SETTINGS_PATH", content: clineMcpSettings },
   sessionNotFound: (error, sessionId) =>
     error.code === -32603 ? isRecord(error.data) && error.data.details === `session not found: ${sessionId}` : null,
 };

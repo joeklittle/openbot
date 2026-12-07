@@ -43,6 +43,7 @@ import {
 } from "./acp-configuration";
 import { AcpConnection, type AcpConnectionOptions } from "./acp-connection";
 import type { AcpCustomEndpoint, AcpFlavor, AcpMcpServerFailure, AcpReplyEvent, AcpRetryCause } from "./acp-flavor";
+import { acpMcpSettingsFiles } from "./acp-mcp-settings-file";
 import {
   foldAcpSubagentTool,
   foldOpenCodeChildUpdate,
@@ -701,14 +702,15 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     });
   }
 
-  #newTransport(exit: (error: Error) => void): AcpConnection {
+  #newTransport(exit: (error: Error) => void, sessionEnv?: Record<string, string>): AcpConnection {
     const permissionRequests: PermissionRequestCalls = new Map();
+    const extraEnv = this.options.extraEnv;
     return new AcpConnection({
       provider: this.options.provider,
       cli: this.#cli,
       argv: this.options.argv,
       env: this.options.env,
-      extraEnv: this.options.extraEnv,
+      extraEnv: sessionEnv ? () => ({ ...extraEnv?.(), ...sessionEnv }) : extraEnv,
       confine: this.options.confine,
       causeLine: this.options.causeLine,
       privateTemp: this.options.privateTemp,
@@ -1617,11 +1619,12 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
   readonly #startSessionProcess = Effect.fn("AcpAgentClient.startSessionProcess")(function* (
     this: AcpAgentClient,
     owner: () => AcpThread | null,
+    sessionEnv?: Record<string, string>,
   ): Effect.fn.Return<AcpConnection, ProviderClientOperationError> {
     const transport: AcpConnection = this.#newTransport(() => {
       const thread = owner();
       if (thread?.transport === transport) thread.needsResume = true;
-    });
+    }, sessionEnv);
     this.#openingSessionProcesses.add(transport);
     const startTimeout = this.#startTimeout(
       Math.max(this.#startTimeoutMs ?? this.#requestTimeoutMs, ACP_SESSION_PROCESS_START_TIMEOUT_MS),
@@ -1960,8 +1963,17 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       (mcp) =>
         Effect.gen({ self: this }, function* () {
           try {
+            const mcpSettings = this.#sessionProcesses ? this.#flavor.mcpSettingsFile : undefined;
+            const mcpSettingsPath = mcpSettings ? acpMcpSettingsFiles.newPath(randomUUID()) : undefined;
             if (this.#sessionProcesses)
-              transport = providerResult(yield* Effect.result(this.#startSessionProcess(() => threadRef)));
+              transport = providerResult(
+                yield* Effect.result(
+                  this.#startSessionProcess(
+                    () => threadRef,
+                    mcpSettings && mcpSettingsPath ? { [mcpSettings.env]: mcpSettingsPath } : undefined,
+                  ),
+                ),
+              );
             const sessionTransport = transport;
             const connection = () =>
               sessionTransport ? sessionTransport.requireConnection() : this.#requireConnection();
@@ -2015,6 +2027,13 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
             }
             given = this.#withMcpReconnects(given, usable, ownMcpServerNames);
             let mcpServers = [...given, ...mcp.servers];
+            if (mcpSettings && mcpSettingsPath) {
+              const path = mcpSettingsPath;
+              const content = mcpSettings.content(mcpServers);
+              const removeSettings = Effect.try(() => acpMcpSettingsFiles.remove(path)).pipe(Effect.ignore);
+              closeRelays = closeRelays ? closeRelays.pipe(Effect.andThen(removeSettings)) : removeSettings;
+              yield* providerSync(() => acpMcpSettingsFiles.write(path, content));
+            }
             const enableMcpServers = this.#flavor.enableMcpServers;
             if (enableMcpServers) {
               const names = mcp.servers.map((server) => server.name);
