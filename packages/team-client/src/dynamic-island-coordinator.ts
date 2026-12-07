@@ -497,6 +497,7 @@ export class DynamicIslandCoordinator {
         ...Object.fromEntries(snapshot.pendingApprovals.map((approval) => [approval.agentId, approval])),
       },
       failedTurns: Object.fromEntries(snapshot.failedTurns.map((turn) => [turn.agentId, turn.turnId])),
+      ...(runtime.mutedAgentIds ? { mutedAgentIds: runtime.mutedAgentIds } : {}),
     });
     const nextRuntime = this.#runtime(serverId);
     nextRuntime.incomingMessageAnchors = incomingMessageAnchors;

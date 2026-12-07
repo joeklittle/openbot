@@ -1,4 +1,5 @@
 import type { DynamicIslandAction } from "@openbot/contracts/ipc";
+import { AGENT_NOTIFICATION_LEVELS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-notification-levels-v1";
 import { classifyFailure } from "@openbot/telemetry";
 import { useText } from "@openbot/ui/text";
 import { createEffect, onSettled, untrack } from "solid-js";
@@ -22,12 +23,12 @@ import { dynamicIslandPort } from "./dynamic-island-port";
 export function DynamicIslandBridge() {
   const { t, errorMessage } = useText();
   const platform = usePlatform();
-  const { activeServerId } = useServers();
+  const { activeServerId, activeServerSupportsCapability } = useServers();
   const { dynamicIslandCoordinator, publishDynamicIslandPresentation } = useDynamicIsland();
   const { selectServer } = useServerSelection();
   const { loaded } = useServerScope();
   const { pendingIslandAction, setPendingIslandAction, setPendingThreadSelection } = useServerSwitch();
-  const { agentList, appendUiError } = useAgents();
+  const { agentList, appendUiError, mutedAgentIds } = useAgents();
   const {
     activeTurns,
     queues,
@@ -66,6 +67,7 @@ export function DynamicIslandBridge() {
         pendingPrompts: attentionByAgent(pendingPrompts(), agentList()),
         pendingApprovals: pendingApprovals(),
         failedTurns: failedTurns(),
+        mutedAgentIds: activeServerSupportsCapability(AGENT_NOTIFICATION_LEVELS_CAPABILITY) ? [...mutedAgentIds()] : [],
       };
     },
     (input) => {
