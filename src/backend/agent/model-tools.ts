@@ -22,6 +22,7 @@ import { sourceText } from "@openbot/i18n/source";
 import type { AgentProvider } from "../agent-client";
 import { isEncodedModelOf } from "../encoded-model-id";
 import { AgentSettingsRefused } from "./agent-settings-refused";
+import { firstPaidModel } from "./provider-models";
 import { providerLabel } from "./thread-items";
 
 export interface ModelRequest {
@@ -33,8 +34,7 @@ export interface ModelRequest {
 function providerDefault(provider: AgentProvider, models: AgentModelOption[]): AgentModelOption | null {
   return (
     models.find((model) => model.provider === provider && model.id === defaultProviderModel(provider)) ??
-    models.find((model) => model.provider === provider) ??
-    null
+    firstPaidModel(provider, models)
   );
 }
 
@@ -245,7 +245,9 @@ export function listModelsPayload(
     !inUseKeys.has(`${model.provider}\u0000${model.id}`);
   const providers = AGENT_PROVIDERS.filter((id) => request.provider === undefined || id === request.provider).flatMap(
     (id) => {
-      const fallback = providerDefault(id, models);
+      // A provider that lists only free OpenCode models is still shown; its listed default is then free,
+      // but naming only the provider will not start an agent on it.
+      const fallback = providerDefault(id, models) ?? models.find((model) => model.provider === id);
       if (!fallback || !providerCanRun(id, statuses)) return [];
       const inUse = (request.inUse ?? []).filter((choice) => choice.provider === id).map((choice) => choice.model);
       const own = models.filter((model) => model.provider === id && !turnedOff(model));

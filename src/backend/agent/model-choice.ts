@@ -7,6 +7,7 @@ import type { AgentProvider } from "../agent-client";
 import { DEFAULT_AGENT_PROVIDER } from "../agent-store";
 import { AgentSettingsRefused } from "./agent-settings-refused";
 import { providerCanRun, providerNotReadyText } from "./model-tools";
+import { firstPaidModel } from "./provider-models";
 import { providerLabel } from "./thread-items";
 
 export interface ProviderPreference {
@@ -26,9 +27,7 @@ export function startingModel(
 ): AgentModelOption | null {
   const listed = (id: AgentModelId) => models.find((model) => model.provider === provider && model.id === id);
   const chosen = preference.model !== null && provider === preference.provider ? listed(preference.model) : null;
-  return (
-    chosen ?? listed(defaultProviderModel(provider)) ?? models.find((model) => model.provider === provider) ?? null
-  );
+  return chosen ?? listed(defaultProviderModel(provider)) ?? firstPaidModel(provider, models);
 }
 
 export function modelUnavailableError(
@@ -78,8 +77,7 @@ export function creationModel(
   if (provider === undefined) return null;
   const model =
     models.find((candidate) => candidate.provider === provider && candidate.id === defaultProviderModel(provider)) ??
-    models.find((candidate) => candidate.provider === provider) ??
-    null;
+    firstPaidModel(provider, models);
   if (!model) throw new Error(sourceText("error.provider.noModelNamed", { provider: providerLabel(provider) }));
   return { provider, model };
 }

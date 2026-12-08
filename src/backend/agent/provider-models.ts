@@ -276,6 +276,16 @@ export const FALLBACK_MODELS: AgentModelOption[] = [
   },
 ];
 
+// OpenCode lists its recommended free models first. When an agent, a workflow or a fallback names no
+// model, "the first OpenCode model" must never be a free endpoint; a free model is used only by name.
+export function firstPaidModel(provider: AgentProvider, models: readonly AgentModelOption[]): AgentModelOption | null {
+  return models.find((model) => model.provider === provider && !isFreeOpencodeOption(model)) ?? null;
+}
+
+export function isFreeOpencodeOption(model: Pick<AgentModelOption, "provider" | "id" | "name">): boolean {
+  return model.provider === "opencode" && isFreeOpencodeModel(model.id, model.name);
+}
+
 // When OpenCode cannot list its models, keep the last list it gave. With no earlier list (every app
 // start until the first listing works), offer nothing rather than the hard-coded free models: a failed
 // discovery must never put free endpoints in front of an agent or a new agent's starting choice.
