@@ -245,21 +245,25 @@ export function supersedeAggregateEvents(
   deleteReceiptsOf(db, olderCommandIds);
 }
 
+// Receipts and events go together: a receipt left without its events, or events without their
+// receipt, lets a replayed command run twice. Inside a caller's transaction this is a savepoint.
 export function deleteAggregateHistory(db: DatabaseSync, aggregateType: string, aggregateIds: readonly string[]): void {
   if (!aggregateIds.length) return;
-  for (const batch of chunkValues(aggregateIds)) {
-    const placeholders = batch.map(() => "?").join(", ");
-    db.prepare(
-      `DELETE FROM orchestration_command_receipts WHERE command_id IN (
-         SELECT DISTINCT command_id FROM orchestration_events
-         WHERE aggregate_type = ? AND aggregate_id IN (${placeholders})
-       )`,
-    ).run(aggregateType, ...batch);
-    db.prepare(`DELETE FROM orchestration_events WHERE aggregate_type = ? AND aggregate_id IN (${placeholders})`).run(
-      aggregateType,
-      ...batch,
-    );
-  }
+  withTransaction(db, () => {
+    for (const batch of chunkValues(aggregateIds)) {
+      const placeholders = batch.map(() => "?").join(", ");
+      db.prepare(
+        `DELETE FROM orchestration_command_receipts WHERE command_id IN (
+           SELECT DISTINCT command_id FROM orchestration_events
+           WHERE aggregate_type = ? AND aggregate_id IN (${placeholders})
+         )`,
+      ).run(aggregateType, ...batch);
+      db.prepare(`DELETE FROM orchestration_events WHERE aggregate_type = ? AND aggregate_id IN (${placeholders})`).run(
+        aggregateType,
+        ...batch,
+      );
+    }
+  });
 }
 
 export function deleteThreadAttachments(db: DatabaseSync, threadId: string): void {
