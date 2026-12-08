@@ -158,6 +158,11 @@ export function collectProviderUsage(
     });
     return;
   }
+  // An ACP prompt response carries that prompt's usage ("Token usage for this turn"), and the ACP
+  // client gives each one its own promptId. Counting those against one running total per session kept
+  // only the growth over the largest earlier prompt, so Mistral and Command Code turns were mostly lost.
+  // Pi, the key-only providers and Muse report running session totals with no promptId.
+  const promptId = getString(params, "promptId");
   const sessionCost = session.provider === "pi" || isKeyOnlyProvider(session.provider);
   const reportedCost = sessionCost && isDynamicRecord(params) ? cost(params.cost) : null;
   usage.record({
@@ -166,8 +171,8 @@ export function collectProviderUsage(
     turnId,
     provider: session.provider,
     model,
-    counterId: `${session.id}:grok`,
-    baseline: session.createdAt < usage.collectionStartedAt(),
+    counterId: promptId ? `${session.id}:${session.provider}:${promptId}` : `${session.id}:grok`,
+    baseline: promptId ? false : session.createdAt < usage.collectionStartedAt(),
     tokens: acpTokens(value),
     reportedCost,
     zeroCostUnpriced: sessionCost,
