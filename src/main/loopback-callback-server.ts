@@ -1,4 +1,4 @@
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server } from "node:http";
 import type { Socket } from "node:net";
 import type { AppTextKey } from "@openbot/i18n";
 import { createOpenBotLogger } from "@openbot/logging";
@@ -25,6 +25,12 @@ export interface LoopbackCallbackServerOptions {
   language: Pick<LanguageService, "locale" | "translate">;
   port: { exact: number } | { preferred?: number | undefined };
   noPort: () => Error;
+  /**
+   * Accept only what a sign-in redirect is: a browser's top-level GET of the callback page. POST and
+   * HEAD are refused, and so is anything a web page asks for in the background (a fetch, an image, a
+   * frame) or sends with another site's Origin. The caller's state check still decides the rest.
+   */
+  navigationOnly?: boolean;
 }
 
 export async function startLoopbackCallbackServer(
@@ -58,7 +64,7 @@ export async function startLoopbackCallbackServer(
           if (!socket.destroyed) send(settled);
         });
     };
-    const checked = checkCallbackRequest(request.method, request.url, request.headers.host, options.paths);
+    const checked = checkCallbackRequest(request.method, request.url, request.headers, options);
     if (!(checked instanceof URL)) return send(checked);
     if (request.method !== "POST") return answer(options.receive(checked));
     reading.add(socket);
@@ -96,12 +102,22 @@ export async function startLoopbackCallbackServer(
 function checkCallbackRequest(
   method: string | undefined,
   target: string | undefined,
-  host: string | undefined,
-  paths: readonly string[],
+  headers: IncomingHttpHeaders,
+  { paths, navigationOnly = false }: Pick<LoopbackCallbackServerOptions, "paths" | "navigationOnly">,
 ): URL | CallbackAnswer {
-  if (!isLoopbackHost(host)) return { status: 403, message: "error.mcp.redirectByName" };
-  if (method !== "GET" && method !== "HEAD" && method !== "POST") {
+  if (!isLoopbackHost(headers.host)) return { status: 403, message: "error.mcp.redirectByName" };
+  const methods = navigationOnly ? ["GET"] : ["GET", "HEAD", "POST"];
+  if (method === undefined || !methods.includes(method)) {
     return { status: 405, message: "error.mcp.redirectNotSignIn" };
+  }
+  if (navigationOnly && !isTopLevelNavigation(headers)) {
+    logger.warn("A web page tried to reach a sign-in callback in the background, so OpenBot refused it.", {
+      site: headerValue(headers["sec-fetch-site"]) ?? null,
+      mode: headerValue(headers["sec-fetch-mode"]) ?? null,
+      dest: headerValue(headers["sec-fetch-dest"]) ?? null,
+      crossOrigin: headers.origin !== undefined,
+    });
+    return { status: 403, message: "error.mcp.redirectNotSignIn" };
   }
   let url: URL;
   try {
@@ -133,6 +149,35 @@ function readFormBody(request: IncomingMessage): Promise<string | null> {
     request.on("error", () => resolve(null));
     request.on("close", () => resolve(null));
   });
+}
+
+// A sign-in redirect from the provider's page is a cross-site top-level navigation, so Sec-Fetch-Site
+// alone cannot tell it from an attack. Sec-Fetch-Mode and Sec-Fetch-Dest can: browsers that send Fetch
+// Metadata mark a redirect "navigate" / "document", and a page's fetch, image or frame otherwise. A GET
+// navigation carries no Origin, so an Origin from anywhere but this machine means a page's own request.
+// Requests with no Fetch Metadata at all (an older browser, or a pasted address) are left to the
+// caller's state check, as before.
+function isTopLevelNavigation(headers: IncomingHttpHeaders): boolean {
+  const mode = headerValue(headers["sec-fetch-mode"]);
+  const dest = headerValue(headers["sec-fetch-dest"]);
+  if (mode !== undefined && mode !== "navigate") return false;
+  if (dest !== undefined && dest !== "document") return false;
+  const origin = headerValue(headers.origin);
+  return origin === undefined || isLoopbackOrigin(origin);
+}
+
+function headerValue(value: string | string[] | undefined): string | undefined {
+  const first = Array.isArray(value) ? value[0] : value;
+  return first?.trim().toLowerCase();
+}
+
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    return url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname);
+  } catch {
+    return false;
+  }
 }
 
 function isLoopbackHost(host: string | undefined): boolean {
