@@ -276,8 +276,12 @@ export const FALLBACK_MODELS: AgentModelOption[] = [
   },
 ];
 
+// When OpenCode cannot list its models, keep the last list it gave. With no earlier list (every app
+// start until the first listing works), offer nothing rather than the hard-coded free models: a failed
+// discovery must never put free endpoints in front of an agent or a new agent's starting choice.
+// OPENCODE_FREE_MODEL_FALLBACKS stays as name and effort metadata for models a real listing returns.
 export function modelsAfterOpenCodeDiscoveryFailure(previous: AgentModelOption[]): AgentModelOption[] {
-  return previous.length ? previous : OPENCODE_FREE_MODEL_FALLBACKS;
+  return previous;
 }
 
 export function serviceTierFields(server: ModelListResponse["data"][number]): {
