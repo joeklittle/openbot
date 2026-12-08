@@ -34,7 +34,11 @@ export function withTransaction<T>(db: DatabaseSync, work: () => T): T {
   }
 }
 
+// An async transaction never nests: a savepoint would stay open across awaits while other work on this
+// connection runs. Refuse up front, so a nested call fails on its own and leaves the caller's
+// transaction as it was, instead of relying on BEGIN failing outside the rollback below.
 export async function withTransactionAsync<T>(db: DatabaseSync, work: () => Promise<T>): Promise<T> {
+  if (db.isTransaction) throw new NestedAsyncTransaction();
   beginTransaction(db);
   try {
     const result = await work();
@@ -43,6 +47,13 @@ export async function withTransactionAsync<T>(db: DatabaseSync, work: () => Prom
   } catch (error) {
     rollback(db, false);
     throw error;
+  }
+}
+
+export class NestedAsyncTransaction extends Error {
+  constructor() {
+    super("An async database transaction cannot start inside another transaction on the same connection.");
+    this.name = "NestedAsyncTransaction";
   }
 }
 
