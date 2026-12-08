@@ -210,15 +210,26 @@ function acpTokens(value: DynamicRecord): UsageTokens {
   const input = count(value.inputTokens);
   const cached = count(value.cachedReadTokens ?? 0);
   const creation = count(value.cachedWriteTokens ?? 0);
+  const inputHoldsCache = input !== null && cached !== null && creation !== null && input >= cached + creation;
   return {
-    uncachedInput:
-      input !== null && cached !== null && creation !== null && input >= cached + creation
-        ? input - cached - creation
-        : null,
+    uncachedInput: inputHoldsCache ? input - cached - creation : null,
     cachedInput: cached,
     cacheCreation: creation,
-    output: count(value.outputTokens),
+    output: acpOutput(value, inputHoldsCache),
   };
+}
+
+// Reasoning ("thought") tokens are billed as output. Antigravity and OpenCode report them apart from
+// outputTokens, so their branches always add them. Other ACP agents differ, so add them only when the
+// agent's own total shows they sit outside outputTokens (total = input + output + thought); when the
+// total has no room for them, they are already in outputTokens. With no total, keep outputTokens.
+function acpOutput(value: DynamicRecord, inputHoldsCache: boolean): number | null {
+  const output = count(value.outputTokens);
+  const thought = count(value.thoughtTokens ?? 0);
+  const input = count(value.inputTokens);
+  const total = count(value.totalTokens);
+  if (output === null || !thought || !inputHoldsCache || input === null || total === null) return output;
+  return total >= input + output + thought ? output + thought : output;
 }
 
 function claudeTurnModel(turnModels: DynamicRecord, models: DynamicRecord, model: string): DynamicRecord | null {
