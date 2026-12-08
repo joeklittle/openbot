@@ -14,11 +14,13 @@ import {
   DEFAULT_CUSTOM_PROVIDER_HARNESS,
   defaultProviderModel,
   isCustomProviderHarness,
+  isFreeOpencodeModel,
   isReasoningEffort,
   PICKER_PROVIDERS,
   savedCustomModelId,
 } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
+import { createOpenBotLogger } from "@openbot/logging";
 import { Effect, Exit, Schema, Semaphore } from "effect";
 import type { AgentProvider } from "../agent-client";
 import { type AgentStore, DEFAULT_AGENT_PROVIDER } from "../agent-store";
@@ -30,6 +32,8 @@ import { newestOfFamily } from "./provider-models";
 import type { ProviderRuntime } from "./provider-runtime";
 import { agentProviderAccount, providerForAgent } from "./thread-items";
 import type { UsageLimitKey } from "./usage-limit-gate";
+
+const logger = createOpenBotLogger("custom-endpoints");
 
 export interface CustomEndpointsHooks {
   applyAgentUpdate(input: UpdateAgentInput): Effect.Effect<AgentSummary, EndpointChangeFailed>;
@@ -595,9 +599,13 @@ export class CustomEndpoints {
     const models = this.available().filter((model) => model.provider === provider);
     if (models.length === 0) return;
     for (const agent of this.#agentsOffList(provider, models, agentIds)) {
-      const offered = models.filter((model) => this.#offered(provider, agent, model));
+      const offered = movableModels(
+        provider,
+        models.filter((model) => this.#offered(provider, agent, model)),
+        agent.model,
+      );
       const providerFallback = offered.find((model) => model.id === defaultProviderModel(provider)) ?? offered[0];
-      const listed = this.#agentModels(provider, agent, models) ?? offered;
+      const listed = movableModels(provider, this.#agentModels(provider, agent, models) ?? offered, agent.model);
       const variant = provider === "acp" ? null : effortVariant(listed, agent.model);
       const family = provider === "acp" || variant ? null : newestOfFamily(listed, agent.model);
       const nearest =
@@ -626,7 +634,14 @@ export class CustomEndpoints {
             ]
           : []),
       ];
-      if (moves.length === 0) continue;
+      if (moves.length === 0) {
+        if (provider !== "acp")
+          logger.warn("An agent's model is no longer listed and no paid model can replace it, so it was kept.", {
+            agentId: agent.id,
+            provider,
+          });
+        continue;
+      }
       const removed: AgentModelChoice = {
         provider,
         model: agent.model,
@@ -664,6 +679,18 @@ export class CustomEndpoints {
       (agent.threadId ? this.#store.database.readConversationRuntime(agent.id, agent.threadId).activeTurnId : null);
     return Boolean(active);
   }
+}
+
+// OpenCode lists its free models first, so "the first listed model" moved an agent whose paid model
+// left the list onto a free endpoint. An agent may move to a free OpenCode model only from another
+// free one. A backup the user chose is not filtered.
+export function movableModels(
+  provider: AgentProvider,
+  models: readonly AgentModelOption[],
+  agentModel: string,
+): readonly AgentModelOption[] {
+  if (provider !== "opencode" || isFreeOpencodeModel(agentModel, agentModel)) return models;
+  return models.filter((model) => !isFreeOpencodeModel(model.id, model.name));
 }
 
 function listedModelIds(endpointId: string, harness: CustomProviderHarness, modelIds: readonly string[]): string[] {
