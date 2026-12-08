@@ -7,6 +7,7 @@ import {
   type AppSetupState,
   type ClientAgentModelOption,
   defaultProviderModel,
+  isFreeOpencodeModel,
   PICKER_PROVIDERS,
 } from "@openbot/contracts/ipc";
 
@@ -54,7 +55,11 @@ export function resolveCreationModel(
       const kept = options.find((option) => option.id === setup.preferredModel);
       if (kept) return { provider, model: kept.id };
     }
-    const fallback = options.find((option) => option.id === defaultProviderModel(provider)) ?? options[0];
+    // OpenCode has no default model and lists its free models first. Never pre-select a free model
+    // nobody named; with no paid OpenCode model listed, move on to the next provider.
+    const fallback =
+      options.find((option) => option.id === defaultProviderModel(provider)) ??
+      options.find((option) => provider !== "opencode" || !isFreeOpencodeModel(option.id, option.name));
     if (fallback) return { provider, model: fallback.id };
   }
   return null;
