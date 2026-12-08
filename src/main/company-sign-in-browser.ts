@@ -31,6 +31,9 @@ export const awaitCompanySignIn = Effect.fn("CompanySignIn.awaitBrowser")(functi
       try: () =>
         startLoopbackCallbackServer({
           paths: [COMPANY_SIGN_IN_PATH],
+          // The sign-in service sends the browser back with a 303 from its GET-only callback route, so
+          // the real return is always a top-level GET. Refuse posts, fetches, images and frames.
+          navigationOnly: true,
           port: {},
           language: {
             get locale() {
