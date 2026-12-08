@@ -32,6 +32,9 @@ export async function startMcpOAuthRedirectServer({
     language,
     port: { preferred: preferredPort },
     noPort: () => new Error("The MCP sign-in listener was given no port."),
+    // MCP sign-in never asks for response_mode=form_post, so the provider always answers with a GET
+    // redirect. Refusing POST and background requests stops a web page from planting a code.
+    navigationOnly: true,
   });
   return {
     redirectUrl: `http://127.0.0.1:${server.port}${MCP_OAUTH_REDIRECT_PATH}`,
