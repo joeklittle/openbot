@@ -75,6 +75,7 @@ import { McpHandoffLog } from "./../mcp-handoff-log";
 import { grokMcpServerName, providerMcpServerName } from "./../mcp-provider-shapes";
 import { customProvidersOn, openCodeSignInMessage } from "./../opencode-config";
 import { readOpenCodeGoUsage } from "./../opencode-usage";
+import { readPlanUsage } from "../plan-usage";
 import type { ProcessConfinement } from "../process-confinement";
 import type { RunningProcess } from "../process-launch";
 import {
@@ -1172,17 +1173,30 @@ export class ProviderRuntime implements ProviderPort {
       return yield* this.#providerAccounts
         .usageFor(scope.provider, account.id, scope.model)
         .pipe(toProviderOperationFailed);
-    const client = this.#clients.get(scope.provider);
-    const releasedCli = client ? undefined : this.#releasedUsageCli(scope.provider);
-    const read = client
-      ? this.#refreshUsage(client, scope.model, false)
-      : releasedCli
-        ? this.#pacedReleasedUsage(
-            scope.provider,
-            scope.model,
-            this.#readReleasedUsage(scope.provider, releasedCli, scope.model).pipe(deadline),
-          )
-        : undefined;
+    const plan = readPlanUsage(scope.provider, { ...process.env, ...this.#credentials.agentEnvironment?.() });
+    const client = plan ? undefined : this.#clients.get(scope.provider);
+    const releasedCli = plan || client ? undefined : this.#releasedUsageCli(scope.provider);
+    const read = plan
+      ? plan.pipe(
+          Effect.map((limits) => normalizeAccountUsage(limits)),
+          toProviderOperationFailed,
+          deadline,
+        )
+      : client
+        ? this.#refreshUsage(client, scope.model, false)
+        : releasedCli
+          ? this.#pacedReleasedUsage(
+              scope.provider,
+              scope.model,
+              this.#readReleasedUsage(scope.provider, releasedCli, scope.model).pipe(deadline),
+            )
+          : scope.provider === "opencode"
+            ? readOpenCodeGoUsage(this.#credentials.apiKey("opencode")).pipe(
+                Effect.map((limits) => normalizeAccountUsage(limits)),
+                toProviderOperationFailed,
+                deadline,
+              )
+            : undefined;
     if (!read) return { limits: [] };
     return yield* this.#usageGate(scope.provider).unlessWaiting({
       read,

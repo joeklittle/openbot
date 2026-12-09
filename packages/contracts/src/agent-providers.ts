@@ -714,6 +714,8 @@ export function isFreeOpencodeModel(id: string, name: string): boolean {
 export function accountUsageCoversModel(provider: AgentProviderId, model: string | null | undefined): boolean {
   if (provider === "opencode") return Boolean(model?.toLowerCase().startsWith("opencode-go/"));
   if (provider === "antigravity") return !/^(?:claude|gpt)/iu.test(model ?? "");
+  // The Cline Pass caps only its Pass models; Cline's free models are metered apart.
+  if (provider === "cline") return !(model?.toLowerCase().startsWith("cline-free/") ?? false);
   return true;
 }
 

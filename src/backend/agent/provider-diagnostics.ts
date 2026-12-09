@@ -230,10 +230,24 @@ function googleResetDelayMs(message: string): number {
   return retry ? durationMs(retry) : 0;
 }
 
+// Command Code: "You've reached your weekly usage limit for your plan. Your limit resets at 2026-12-10T02:35:21.964Z."
+const RESET_AT_STAMP = /\bresets? at (\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d))/iu;
+
+function resetAtDelayMs(message: string): number {
+  const stamp = Date.parse(RESET_AT_STAMP.exec(message)?.[1] ?? "");
+  return Number.isFinite(stamp) ? stamp - Date.now() : 0;
+}
+
 export function providerResetDelayMs(message: string): number | null {
   const named = RESET_DELAY.exec(message)?.[1];
-  const delay = named ? durationMs(named) : googleResetDelayMs(message);
+  const delay = named ? durationMs(named) : resetAtDelayMs(message) || googleResetDelayMs(message);
   return delay > 0 ? delay : null;
+}
+
+/** The reset a limit message names, in epoch seconds, or null. */
+export function providerResetAt(message: string): number | null {
+  const delay = providerResetDelayMs(message);
+  return delay === null ? null : Math.ceil((Date.now() + delay) / 1_000);
 }
 
 export function isBalanceDiagnostic(message: string): boolean {

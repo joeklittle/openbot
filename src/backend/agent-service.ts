@@ -220,6 +220,7 @@ import {
 } from "./agent/attention-registry";
 import type { AvatarImageDecoder } from "./agent/avatar-file";
 import { backgroundModel, withBackgroundEffort } from "./agent/background-model";
+import { backupOrderMode, planStanding, ROLLING_PLAN_PROVIDERS, rankBackups } from "./agent/backup-order";
 import { BootRecovery } from "./agent/boot-recovery";
 import type { AgentBrowserProfiles } from "./agent/browser-profile-tool";
 import { BrowserUploads } from "./agent/browser-uploads";
@@ -4547,7 +4548,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const failed = !limited && this.#usageLimits.passesOver(agentId);
     if (!limited && !failed) return null;
     if (!this.#hasWaitingWork(agentId)) return null;
-    const next = this.#usageLimitBackup(agentId, this.#queuedContinuation(agentId));
+    const next = this.#usageLimitBackup(agentId, this.#queuedContinuation(agentId), true);
     return next ? { input: { ...move(next), leaveUsageLimit: true }, move: failed ? "provider-error" : null } : null;
   }
 
@@ -4788,19 +4789,55 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     };
   }
 
-  #usageLimitBackup(agentId: string, startedWork = false): AgentModelChoice | undefined {
+  #usageLimitBackup(agentId: string, startedWork = false, explain = false): AgentModelChoice | undefined {
     const agent = this.#store.get(agentId);
     if (!agent?.backupModels || (!agent.backupModels.automatic && !startedWork)) return undefined;
-    return this.#readyBackup(agent);
+    return this.#readyBackup(agent, explain);
   }
 
-  #readyBackup(agent: AgentSummary): AgentModelChoice | undefined {
+  #readyBackup(agent: AgentSummary, explain = false): AgentModelChoice | undefined {
     const current = agentModelChoice(agent);
-    return agent.backupModels?.order.find(
+    const ready = (agent.backupModels?.order ?? []).filter(
       (choice) =>
         !sameAgentModelChoice(choice, current) &&
         this.#usageLimitReady(choice) &&
         !(workspaceAccessEnforced(agent) && workspaceOnlyUnavailable(choice.provider)),
+    );
+    if (ready.length < 2 || backupOrderMode() === "listed") return ready[0];
+    const pick = this.#soonestResetFirst(agent, ready)[0];
+    if (explain && pick && pick !== ready[0])
+      logger.info("A backup whose plan room runs out sooner goes first.", {
+        agentId: agent.id,
+        listedFirst: `${ready[0]?.provider}/${ready[0]?.model}`,
+        chosen: `${pick.provider}/${pick.model}`,
+      });
+    return pick;
+  }
+
+  /** Ready backups, spare plans whose unused room expires soonest first (see backup-order.ts). */
+  #soonestResetFirst(agent: AgentSummary, ready: AgentModelChoice[]): AgentModelChoice[] {
+    const homes = new Set(
+      this.#store.list().map((each) => {
+        const home = usageLimitOf(each.usageLimitReturn ?? agentModelChoice(each));
+        return `${home.provider}\u0000${home.accountId ?? ""}\u0000${home.model}`;
+      }),
+    );
+    return rankBackups(
+      ready.map((choice) => {
+        const limit = usageLimitOf(choice);
+        const model = this.#agentModels(choice).find(
+          (option) => option.provider === choice.provider && option.id === choice.model,
+        );
+        return {
+          choice,
+          fixed:
+            homes.has(`${limit.provider}\u0000${limit.accountId ?? ""}\u0000${limit.model}`) ||
+            (model !== undefined && !model.supportedReasoningEfforts.includes(agent.reasoningEffort)),
+          standing: ROLLING_PLAN_PROVIDERS.has(choice.provider)
+            ? null
+            : planStanding(this.#usageLimits.planReading(limit), choice.model),
+        };
+      }),
     );
   }
 
