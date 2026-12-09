@@ -120,7 +120,7 @@ function loadWindowsCredentialBytes(): (target: string) => Buffer | null {
     try {
       const { CredentialBlob: blob, CredentialBlobSize: size } = koffi.decode(credential[0], credentialType);
       if (!blob || !size) return null;
-      return Buffer.from(new Uint8Array(koffi.view(blob, size)));
+      return Buffer.from(koffi.decode(blob, "uint8_t", size));
     } finally {
       credFree(credential[0]);
     }
