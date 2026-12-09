@@ -241,6 +241,8 @@
     "test:openbot-cli-control-replies": "bun scripts/hosting/openbot-cli-control-replies-e2e.ts",
     "test:browser-steps": "bun scripts/browser-steps-e2e.ts",
     "test:streaming-search-index": "bun scripts/streaming-search-index-e2e.ts",
+    "test:thread-event-compaction": "bun scripts/thread-event-compaction-e2e.ts",
+    "test:provider-history-retention": "bun scripts/provider-history-retention-e2e.ts",
     "test:browser-dialogs": "bun scripts/browser-dialogs-e2e.ts",
     "test:browser-idle-freeze": "bun scripts/browser-idle-freeze-e2e.ts",
     "test:browser-fingerprint": "bun scripts/browser-fingerprint-e2e.ts",
