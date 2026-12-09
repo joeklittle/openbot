@@ -16,6 +16,7 @@ import type { DeliveryContext, MailboxStore } from "../mailbox-store";
 import { providerSync } from "../provider-client-effects";
 import {
   compactImportedProviderHistory,
+  dropRetiredProviderHistory,
   importProviderHistory,
   retiredSessionNeedsHistoryRead,
 } from "../provider-history-import";
@@ -565,6 +566,18 @@ export class BootRecovery {
         Effect.sync(() => {
           this.#historyCompacted = false;
           logger.warn("Could not compact imported provider history.", toLogValue(failure.cause));
+        }),
+      ),
+    );
+    yield* dropRetiredProviderHistory(this.#store.database).pipe(
+      Effect.tap((result) =>
+        Effect.sync(() => {
+          if (result.rows > 0) logger.info("Dropped retired provider history.", toLogValue(result));
+        }),
+      ),
+      Effect.catch((failure) =>
+        Effect.sync(() => {
+          logger.warn("Could not drop retired provider history.", toLogValue(failure.cause));
         }),
       ),
     );

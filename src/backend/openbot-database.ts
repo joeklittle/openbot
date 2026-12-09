@@ -628,6 +628,10 @@ export class OpenBotDatabase {
     return this.#providerHistory.compactImportedItems(afterRowId);
   }
 
+  dropRetiredProviderHistory(cutoff: string): ProviderHistoryCompactionBatch {
+    return this.#providerHistory.dropRetiredItems(cutoff);
+  }
+
   compactThreadEvents(): ThreadEventCompactionBatch {
     return this.#threadEvents.compactNext();
   }

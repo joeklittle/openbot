@@ -221,6 +221,30 @@ export function compactImportedProviderHistory(
   });
 }
 
+const RETIRED_HISTORY_RETENTION = Duration.days(7);
+
+export function dropRetiredProviderHistory(
+  database: {
+    dropRetiredProviderHistory(cutoff: string): { lastRowId: number | null; rows: number; bytes: number };
+  },
+  now: Date = new Date(),
+  pause: Duration.Duration = COMPACTION_PAUSE,
+): Effect.Effect<ProviderHistoryCompactionResult, ProviderClientOperationError> {
+  return Effect.gen(function* () {
+    const cutoff = new Date(now.getTime() - Duration.toMillis(RETIRED_HISTORY_RETENTION)).toISOString();
+    const result = { rows: 0, bytes: 0, batches: 0 };
+    for (;;) {
+      const started = yield* Clock.monotonicTimeNanos;
+      const batch = yield* providerSync(() => database.dropRetiredProviderHistory(cutoff));
+      if (batch.lastRowId === null) return result;
+      result.rows += batch.rows;
+      result.batches += 1;
+      const worked = Duration.nanos((yield* Clock.monotonicTimeNanos) - started);
+      yield* Effect.sleep(Duration.max(pause, Duration.times(worked, REST_PER_WORK)));
+    }
+  });
+}
+
 function importResumeKey(
   input: ProviderHistoryImportInput,
   current: { state: string; createdAt: string },
