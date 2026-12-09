@@ -1,7 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ConversationMessage, ConversationSnapshot } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isString } from "@openbot/contracts/runtime-values";
-import { CONVERSATION_UPDATED, GENERATED_UPDATE_COMMAND } from "./conversation-writer";
+import {
+  CONVERSATION_UPDATED,
+  GENERATED_STREAMED_COMMAND,
+  GENERATED_UPDATE_COMMAND,
+  STREAMED_MESSAGE_FLUSHED,
+} from "./conversation-writer";
 import { type DatabaseCore, deleteReceiptsOf } from "./database-core";
 import { databaseRow, objectValue, requiredNumberColumn, requiredStringColumn } from "./database-rows";
 import { withTransaction } from "./sqlite-transaction";
@@ -33,9 +38,16 @@ interface MessageUpdate {
   keys: string[];
 }
 
+interface StreamedRow {
+  sequence: number;
+  before: ConversationMessage | null;
+  activeTurnKept: boolean;
+}
+
 interface SupersededUpdates {
   lastUpdate: Map<string, MessageUpdate>;
   openItems: Map<number, number>;
+  streamed: Map<string, StreamedRow>;
 }
 
 const BATCH_EVENTS = 256;
@@ -44,6 +56,7 @@ const BATCH_BYTES = 4 * 1024 * 1024;
 const BATCH_MILLISECONDS = 25;
 const MAX_RESTARTS = 3;
 const RECENTLY_COMPACTED_MILLISECONDS = 5 * 60 * 60 * 1000;
+const STREAMED_ROWS_RULE_SINCE = "2026-12-09T02:00:00.000Z";
 
 interface ThreadProgress {
   threadId: string;
@@ -59,7 +72,7 @@ interface ThreadProgress {
 }
 
 function supersededUpdates(): SupersededUpdates {
-  return { lastUpdate: new Map(), openItems: new Map() };
+  return { lastUpdate: new Map(), openItems: new Map(), streamed: new Map() };
 }
 
 export class ThreadEventCompaction {
@@ -107,10 +120,10 @@ export class ThreadEventCompaction {
              AND NOT EXISTS (
                SELECT 1 FROM thread_event_compaction c
                WHERE c.thread_id = t.thread_id AND (
-                 c.compacted_at BETWEEN ? AND ? OR (
+                 c.compacted_at BETWEEN ? AND ? OR (c.compacted_at >= ? AND (
                    SELECT count(*) FROM orchestration_events e
                    WHERE e.aggregate_type = 'thread' AND e.aggregate_id = t.thread_id AND e.sequence > c.through_sequence
-                 ) < max(?, (SELECT count(*) FROM projection_thread_messages m WHERE m.thread_id = t.thread_id))
+                 ) < max(?, (SELECT count(*) FROM projection_thread_messages m WHERE m.thread_id = t.thread_id)))
                )
              )
            ORDER BY t.thread_id LIMIT 1`,
@@ -119,6 +132,7 @@ export class ThreadEventCompaction {
           this.#afterThreadId,
           new Date(now - RECENTLY_COMPACTED_MILLISECONDS).toISOString(),
           new Date(now).toISOString(),
+          STREAMED_ROWS_RULE_SINCE,
           REFOLD_MIN_NEW_EVENTS,
         ),
     );
@@ -186,6 +200,7 @@ export class ThreadEventCompaction {
     );
     const rewrites: Array<{ row: DynamicRecord; payload: string }> = [];
     const superseded: number[] = [];
+    const coveredStreams: number[] = [];
     let bytes = 0;
     let reachedEnd = true;
     for (const value of select.iterate(progress.threadId, progress.through, progress.cutoff)) {
@@ -206,9 +221,11 @@ export class ThreadEventCompaction {
       const record = objectValue(JSON.parse(payloadJson));
       const messages = threadEventMessages(record);
       const branch = progress.fold.branchOf(messages);
-      const deletable =
-        requiredStringColumn(row, "event_type") === CONVERSATION_UPDATED &&
-        GENERATED_UPDATE_COMMAND.test(requiredStringColumn(row, "command_id"));
+      const eventType = requiredStringColumn(row, "event_type");
+      const commandId = requiredStringColumn(row, "command_id");
+      const deletable = eventType === CONVERSATION_UPDATED && GENERATED_UPDATE_COMMAND.test(commandId);
+      const streamedDeletable =
+        branch === "streamed" && eventType === STREAMED_MESSAGE_FLUSHED && GENERATED_STREAMED_COMMAND.test(commandId);
       let storedMessages = messages;
       if (record && branch === "changes") {
         const kept = keptChangedMessages(progress.fold.latest, record, messages);
@@ -223,6 +240,16 @@ export class ThreadEventCompaction {
       }
       superseded.push(
         ...trackSupersededUpdates(progress.updates, progress.fold.latest, sequence, branch, storedMessages, deletable),
+      );
+      coveredStreams.push(
+        ...trackCoveredStreamedRows(
+          progress.updates,
+          progress.fold.latest,
+          sequence,
+          branch,
+          storedMessages,
+          streamedDeletable,
+        ),
       );
       progress.fold.apply(sequence, messages);
       progress.through = sequence;
@@ -250,7 +277,9 @@ export class ThreadEventCompaction {
       );
     }
     batch.rewritten = rewrites.length;
-    batch.deleted = deleteSupersededUpdates(db, progress, superseded);
+    batch.deleted =
+      deleteThreadEvents(db, progress, superseded, CONVERSATION_UPDATED) +
+      deleteThreadEvents(db, progress, coveredStreams, STREAMED_MESSAGE_FLUSHED);
 
     progress.lastSequence = threadLastSequence(db, progress.threadId);
     progress.deletedMessages = deletedMessageCount(db, progress.threadId);
@@ -331,7 +360,86 @@ function trackSupersededUpdates(
   return done;
 }
 
-function deleteSupersededUpdates(db: DatabaseSync, progress: ThreadProgress, sequences: readonly number[]): number {
+function trackCoveredStreamedRows(
+  updates: SupersededUpdates,
+  latest: ConversationSnapshot | null,
+  sequence: number,
+  branch: ThreadEventBranch,
+  messages: ThreadEventMessages,
+  deletable: boolean,
+): number[] {
+  const { streamed } = updates;
+  if (branch === "snapshot") {
+    streamed.clear();
+    return [];
+  }
+  if (branch === "none") return [];
+  const setsActiveTurn = isString(messages.activeTurnId) || messages.activeTurnId === null;
+  const keepActiveTurns = () => {
+    if (!setsActiveTurn) return;
+    for (const row of streamed.values()) row.activeTurnKept = true;
+  };
+  if (branch === "streamed") {
+    const message = messages.streamedMessage;
+    if (!message) return [];
+    streamed.delete(message.id);
+    keepActiveTurns();
+    const shown = latest?.messages.filter((current) => current.id === message.id) ?? [];
+    if (deletable && latest && shown.length <= 1) {
+      const before = shown[0];
+      streamed.set(message.id, {
+        sequence,
+        before: before ? structuredClone(before) : null,
+        activeTurnKept: !setsActiveTurn || messages.activeTurnId === latest.activeTurnId,
+      });
+    }
+    return [];
+  }
+  if (branch === "message") {
+    const touched = messages.appendedMessage ?? messages.importedMessage;
+    if (touched) streamed.delete(touched.id);
+    keepActiveTurns();
+    return [];
+  }
+  const removed = new Set(messages.removedMessageIds);
+  for (const id of removed) streamed.delete(id);
+  const done: number[] = [];
+  if (latest && streamed.size > 0) {
+    const remaining = latest.messages.filter((message) => !removed.has(message.id));
+    const remainingIds = new Set(remaining.map((message) => message.id));
+    const shownTimes = countIds(latest.messages);
+    const changedTimes = countIds(messages.changedMessages);
+    messages.changedMessages.forEach((changed, index) => {
+      const row = streamed.get(changed.id);
+      if (!row) return;
+      streamed.delete(changed.id);
+      if (changedTimes.get(changed.id) !== 1 || shownTimes.get(changed.id) !== 1) return;
+      if (!row.activeTurnKept && !setsActiveTurn) return;
+      const current = remaining.find((message) => message.id === changed.id);
+      if (!current) return;
+      const withRow = mergeReplayedLiveMessage(current, changed);
+      if (row.before) {
+        if (sameValue(withRow, mergeReplayedLiveMessage(row.before, changed))) done.push(row.sequence);
+        return;
+      }
+      const addedBefore = messages.changedMessages
+        .slice(0, index)
+        .some((message) => message.id !== changed.id && !remainingIds.has(message.id));
+      if (remaining.at(-1)?.id !== changed.id || addedBefore || !sameValue(withRow, changed)) return;
+      done.push(row.sequence);
+      updates.openItems.delete(sequence);
+    });
+  }
+  keepActiveTurns();
+  return done;
+}
+
+function deleteThreadEvents(
+  db: DatabaseSync,
+  progress: ThreadProgress,
+  sequences: readonly number[],
+  eventType: string,
+): number {
   const remove = db.prepare(
     `DELETE FROM orchestration_events
      WHERE sequence = ? AND aggregate_type = 'thread' AND aggregate_id = ? AND event_type = ?
@@ -342,7 +450,7 @@ function deleteSupersededUpdates(db: DatabaseSync, progress: ThreadProgress, seq
   );
   const commandIds: string[] = [];
   for (const sequence of sequences) {
-    const row = databaseRow(remove.get(sequence, progress.threadId, CONVERSATION_UPDATED));
+    const row = databaseRow(remove.get(sequence, progress.threadId, eventType));
     if (!row) continue;
     commandIds.push(requiredStringColumn(row, "command_id"));
     removeActivities.run(progress.threadId, sequence);

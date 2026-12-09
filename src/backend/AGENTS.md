@@ -87,7 +87,11 @@ After that, it removes from each old thread event the `changedMessages` items th
 need (`database/thread-event-compaction.ts`): one thread at a time, in small transactions, with each
 done thread in `thread_event_compaction` (migration 65, which older releases refuse). It also deletes a
 generated `conversation.snapshot-updated` row when, for each message of the row, a later update of that
-message has all its keys, so the replay gives the same chat. It runs 1 minute after start and every
+message has all its keys, so the replay gives the same chat. It also deletes a message's last generated
+`response.delta-flushed` row (the writer removes the earlier ones itself) when the first later event that
+changes that message is an update that leaves the same value, place in the chat and active turn without
+the row; when the row added the message, that update is kept, because it adds the message then. Threads
+last compacted before 2026-12-09T02:00Z are taken once more for this, whatever their new events. It runs 1 minute after start and every
 6 hours, on the main process, so a batch stops after 25 ms and the run then rests 9 times as long as
 it worked. A done thread runs again from its first event when the events after its `through_sequence`
 are at least its message count, and at least 1000, and its `compacted_at` is at least 5 hours old, so

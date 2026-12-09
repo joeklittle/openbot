@@ -13,6 +13,7 @@ import { OpenBotDatabase } from "../src/backend/openbot-database";
 const OUT = resolve(import.meta.dirname, "../.openbot-build/thread-event-compaction-e2e");
 const UPDATED = "conversation.snapshot-updated";
 const RECONCILED = "conversation.mailbox-reconciled";
+const STREAMED = "response.delta-flushed";
 const BASE = Date.parse("2026-05-06T12:00:00.000Z");
 
 interface CaseReport {
@@ -65,6 +66,7 @@ interface Context {
   raw(eventType: string, payload: DynamicRecord): void;
   update(messages: ConversationMessage[], input?: OldUpdate): void;
   write(changedMessages: ConversationMessage[], activeTurnId?: string | null): void;
+  stream(streamedMessage: ConversationMessage, activeTurnId?: string | null): void;
   remove(messageIds: string[], activeTurnId?: string | null): void;
   compactBatch(): void;
   compactAll(): void;
@@ -267,6 +269,72 @@ const cases: Case[] = [
     },
   },
   {
+    name: "streamed rows that a later update saves in full",
+    minimumRewritten: 0,
+    minimumDeleted: 4,
+    run: ({ write, stream }) => {
+      for (let turn = 1; turn <= 3; turn++) {
+        const turnId = `turn-${turn}`;
+        write([message(`u${turn}`, turn * 10, { author: "user" })], turnId);
+        for (let flush = 1; flush <= 3; flush++)
+          stream(message(`a${turn}`, turn * 10 + 1, { text: `Answer ${flush}`, status: "streaming", turnId }), turnId);
+        write([message(`a${turn}`, turn * 10 + 1, { text: `Answer ${turn} done`, turnId })]);
+      }
+      write([message("u4", 40, { author: "user" }), message("a4", 41, { text: "", status: "streaming" })], "turn-4");
+      stream(message("a4", 41, { text: "Streamed over a shown message", status: "streaming" }), "turn-4");
+      write([message("a4", 41, { text: "Answer 4 done" })]);
+      write([message("u5", 50, { author: "user" })], null);
+    },
+  },
+  {
+    name: "streamed rows that must stay",
+    minimumRewritten: 0,
+    run: ({ write, stream, update }) => {
+      write([message("u1", 10, { author: "user" })], "turn-1");
+      stream(message("a1", 11, { text: "Has a key", status: "streaming", itemType: "agentMessage" }), "turn-1");
+      write([message("a1", 11, { text: "The update has no itemType" })]);
+      write([message("u2", 20, { author: "user" })], "turn-2");
+      stream(message("a2", 21, { text: "Then another message", status: "streaming" }), "turn-2");
+      write([message("x2", 22, { author: "user" })], "turn-2");
+      write([message("a2", 21, { text: "Saved after x2" })]);
+      write([message("u3", 30, { author: "user" })], "turn-3");
+      stream(message("a3", 31, { text: "Moves the active turn", status: "streaming" }), "turn-other");
+      update([message("a3", 31, { text: "Saved without an active turn" })]);
+      write([message("u4", 40, { author: "user" })], "turn-4");
+      stream(message("a4", 41, { text: "Older createdAt", status: "streaming" }), "turn-4");
+      write([message("a4", 42, { text: "A different createdAt" })]);
+    },
+  },
+  {
+    name: "streamed rows that an update repeats unchanged before saving them",
+    minimumRewritten: 2,
+    minimumDeleted: 2,
+    run: ({ write, stream, update }) => {
+      write([message("u1", 10, { author: "user" }), message("a1", 11, { text: "", status: "streaming" })], "turn-1");
+      const shown = message("a1", 11, { text: "Partial", status: "streaming", turnId: "turn-1" });
+      stream(shown, "turn-1");
+      update([shown, message("n1", 12, { author: "user" })], { activeTurnId: "turn-1" });
+      write([message("a1", 11, { text: "Answer 1 done", turnId: "turn-1" })], "turn-1");
+      write([message("u2", 20, { author: "user" })], "turn-2");
+      const added = message("a2", 21, { text: "Partial", status: "streaming", turnId: "turn-2" });
+      stream(added, "turn-2");
+      update([added, message("u2", 20, { author: "user", text: "Edited" })], { activeTurnId: "turn-2" });
+      write([message("a2", 21, { text: "Answer 2 done", turnId: "turn-2" })], "turn-2");
+    },
+  },
+  {
+    name: "a streamed row's saving update that a later update replaces",
+    minimumRewritten: 0,
+    minimumDeleted: 1,
+    run: ({ write, stream }) => {
+      write([message("u1", 10, { author: "user" })], "turn-1");
+      stream(message("a1", 11, { text: "Partial", status: "streaming", turnId: "turn-1" }), "turn-1");
+      write([message("a1", 11, { text: "Answer done", turnId: "turn-1" })], "turn-1");
+      write([message("x1", 12, { author: "user" })], "turn-1");
+      write([message("a1", 11, { text: "Answer edited", turnId: "turn-1" })], "turn-1");
+    },
+  },
+  {
     name: "a compacted thread with many new events is taken again",
     minimumRewritten: 0,
     minimumDeleted: 1000,
@@ -357,6 +425,23 @@ function context(side: Side, compacts: boolean): Context {
         changedMessages,
         eventType: UPDATED,
       });
+    },
+    stream: (streamedMessage, activeTurnId = null) => {
+      const [result] = side.database.persistStreamingMessages([
+        {
+          snapshot: {
+            agentId: side.agentId,
+            threadId: side.threadId,
+            activeTurnId,
+            revision: 0,
+            messages: [streamedMessage],
+          },
+          messageId: streamedMessage.id,
+          eventType: STREAMED,
+          detail: { turnId: streamedMessage.turnId, messageId: streamedMessage.id },
+        },
+      ]);
+      if (result && "error" in result) throw result.error;
     },
     remove: (messageIds, activeTurnId = null) => {
       side.database.rebuildThreadProjection(side.threadId);
