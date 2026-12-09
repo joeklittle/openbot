@@ -11,8 +11,10 @@ import type { MarketplaceAgent, MarketplaceModel } from "./marketplace-model";
 export const isOn = (skill: InstalledSkill | undefined) => skill?.enabled !== false;
 
 export function outdated(skill: InstalledSkill | undefined, version?: number): boolean {
-  if (skill?.state === "update-available") return true;
-  return skill?.state === "installed" && version !== undefined && skill.installedVersion < version;
+  if (skill === undefined) return false;
+  if (skill.state === "update-available") return true;
+  if (skill.state === "installed") return version !== undefined && skill.installedVersion < version;
+  return skill.availableVersion > skill.installedVersion;
 }
 
 export function canSwitch(skill: InstalledSkill): boolean {
@@ -21,6 +23,10 @@ export function canSwitch(skill: InstalledSkill): boolean {
 
 export function agentsWith(model: MarketplaceModel, skillId: string): MarketplaceAgent[] {
   return model.agents().filter((agent) => model.installedSkill(agent.id, skillId) !== undefined);
+}
+
+export function outdatedAgents(model: MarketplaceModel, skillId: string, version?: number): MarketplaceAgent[] {
+  return model.agents().filter((agent) => outdated(model.installedSkill(agent.id, skillId), version));
 }
 
 export function matches(query: string, text: string): boolean {
@@ -72,7 +78,7 @@ export function useSkillWords(model: () => MarketplaceModel) {
     if (!isOn(skill)) parts.push(t("marketplace.skills.state.off"));
     if (skill.state === "needs-repair") parts.push(t("marketplace.skills.state.repair"));
     else if (outdated(skill, version)) parts.push(t("marketplace.skills.state.update"));
-    else if (skill.state === "modified") parts.push(t("marketplace.skills.state.modified"));
+    if (skill.state === "modified") parts.push(t("marketplace.skills.state.modified"));
     return parts.length > 0 ? parts.join(" · ") : undefined;
   };
 

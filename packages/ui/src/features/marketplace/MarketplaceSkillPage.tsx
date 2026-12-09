@@ -33,7 +33,15 @@ import { VerifiedMark } from "./MarketplaceSkills";
 import { GithubTrustNote, githubOrigin } from "./marketplace-github";
 import { CATEGORY_LABELS } from "./marketplace-listing";
 import type { MarketplaceAgent, MarketplaceModel } from "./marketplace-model";
-import { agentsWith, canSwitch, isOn, matches, outdated, useSkillWords } from "./marketplace-skill-state";
+import {
+  agentsWith,
+  canSwitch,
+  isOn,
+  matches,
+  outdated,
+  outdatedAgents,
+  useSkillWords,
+} from "./marketplace-skill-state";
 import { createDetail, type MarketplaceScope } from "./marketplace-view";
 
 const AGENT_SEARCH_FROM = 6;
@@ -43,7 +51,7 @@ function useSkillStatus(model: () => MarketplaceModel) {
   const words = useSkillWords(model);
   return (skillId: string, version?: number): { status: IntegrationStatus; label: string } => {
     const have = agentsWith(model(), skillId);
-    if (have.some((agent) => outdated(model().installedSkill(agent.id, skillId), version)))
+    if (outdatedAgents(model(), skillId, version).length > 0)
       return { status: "attention", label: t("marketplace.skills.state.update") };
     if (have.length === 0) return { status: "idle", label: t("marketplace.skills.status.notAdded") };
     return { status: "connected", label: t("marketplace.skills.status.on", { agents: words.agentNames(have) }) };
@@ -125,6 +133,7 @@ function SkillAgents(props: {
   const [search, setSearch] = createSignal("");
   const have = () => agentsWith(props.model, props.skill.id);
   const shown = () => have().filter((agent) => matches(search(), `${agent.name} ${agent.title ?? ""}`));
+  const old = () => outdatedAgents(props.model, props.skill.id, props.version);
   const removable = () =>
     have().filter((agent) => {
       const installed = props.model.installedSkill(agent.id, props.skill.id);
@@ -148,6 +157,23 @@ function SkillAgents(props: {
                   onInput={(event) => setSearch(event.currentTarget.value)}
                 />
               </label>
+            </Show>
+            <Show when={old().length > 1}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label={t("skill.updateName", { name: props.skill.name })}
+                disabled={props.model.skillBusy(props.skill.id)}
+                onClick={() =>
+                  void props.model.updateSkill(
+                    props.skill,
+                    old().map((agent) => agent.id),
+                  )
+                }
+              >
+                {t("skill.update")}
+              </Button>
             </Show>
             <Show when={removable().length > 0}>
               <Button

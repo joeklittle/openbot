@@ -39,7 +39,7 @@ import {
   agentsWith,
   bySort,
   matches,
-  outdated,
+  outdatedAgents,
   type SortKey,
   userSkills,
   useSkillWords,
@@ -146,10 +146,7 @@ type SkillRows = ReturnType<typeof createSkillRows>;
 
 function UpdateButton(props: { model: MarketplaceModel; skill: DialogSkill; version: number | undefined }) {
   const { t } = useText();
-  const old = () =>
-    agentsWith(props.model, props.skill.id).filter((agent) =>
-      outdated(props.model.installedSkill(agent.id, props.skill.id), props.version),
-    );
+  const old = () => outdatedAgents(props.model, props.skill.id, props.version);
   return (
     <Show when={old().length > 0}>
       <IconButton

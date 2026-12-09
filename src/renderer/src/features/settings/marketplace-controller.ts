@@ -177,7 +177,7 @@ function takesUpdate(skill: InstalledSkill): boolean {
   return (
     skill.state === "update-available" ||
     skill.state === "installed" ||
-    (skill.state === "modified" && skill.availableVersion > skill.installedVersion)
+    ((skill.state === "modified" || skill.state === "needs-repair") && skill.availableVersion > skill.installedVersion)
   );
 }
 
@@ -470,7 +470,10 @@ export function createMarketplaceController(
     return new Promise((resolve) => {
       setSkillConfirm({
         kind,
-        agents: format.list(agentNames),
+        agents:
+          agentNames.length > 3
+            ? t("marketplace.skills.agentCount", { count: agentNames.length })
+            : format.list(agentNames),
         settle: (confirmed) => {
           setSkillConfirm(null);
           resolve(confirmed);
