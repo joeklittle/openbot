@@ -1036,6 +1036,9 @@ function supersedeStreamedMessageEvents(
 export const CONVERSATION_UPDATED = "conversation.snapshot-updated";
 export const GENERATED_UPDATE_COMMAND =
   /^conversation:conversation\.snapshot-updated:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const STREAMED_MESSAGE_FLUSHED = "response.delta-flushed";
+export const GENERATED_STREAMED_COMMAND =
+  /^conversation:response\.delta-flushed:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function supersedePreviousConversationUpdate(
   db: DatabaseSync,
