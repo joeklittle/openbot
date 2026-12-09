@@ -19,6 +19,7 @@ import {
   importProviderHistory,
   retiredSessionNeedsHistoryRead,
 } from "../provider-history-import";
+import { pruneRetentionPaced } from "../retention-prune-run";
 import { compactThreadEvents } from "../thread-event-compaction-run";
 import type { ConversationRuntime } from "./conversation-runtime";
 import { conversationContentSignature } from "./delivery-content";
@@ -590,18 +591,22 @@ export class BootRecovery {
   }
 
   readonly #compactThreadEventsOnce = Effect.fn("BootRecovery.compactThreadEvents")(function* (this: BootRecovery) {
-    yield* Effect.sync(() => {
-      try {
-        const pruned = this.#store.database.pruneRetention();
-        if (pruned.threadActivitiesRemoved > 0 || pruned.syncTombstonesRemoved > 0) {
-          eventLogger.info("Pruned old database retention records.", toLogValue(pruned));
-        }
-      } catch (error) {
-        eventLogger.warn("Could not prune old database retention records.", {
-          name: error instanceof Error ? error.name : typeof error,
-        });
-      }
-    });
+    yield* pruneRetentionPaced(this.#store.database).pipe(
+      Effect.tap((pruned) =>
+        Effect.sync(() => {
+          if (pruned.threadActivitiesRemoved > 0 || pruned.syncTombstonesRemoved > 0)
+            eventLogger.info("Pruned old database retention records.", toLogValue(pruned));
+        }),
+      ),
+      Effect.catch((failure) =>
+        Effect.sync(() => {
+          const cause = failure.cause;
+          eventLogger.warn("Could not prune old database retention records.", {
+            name: cause instanceof Error ? cause.name : typeof cause,
+          });
+        }),
+      ),
+    );
     let totalIndexed = 0;
     for (;;) {
       const batchStarted = performance.now();

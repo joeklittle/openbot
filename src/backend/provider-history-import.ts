@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { type AgentProviderId, type ConversationMessage, ROUTINE_QUIET_ANSWER_ITEM_TYPE } from "@openbot/contracts/ipc";
-import { Duration, Effect } from "effect";
+import { Clock, Duration, Effect } from "effect";
 import { generatedMediaKind } from "./agent/image-generation";
 import {
   isNoUpdateAnswer,
@@ -190,6 +190,7 @@ export function retiredSessionNeedsHistoryRead(
 }
 
 const COMPACTION_PAUSE = Duration.millis(5);
+const REST_PER_WORK = 9;
 
 export interface ProviderHistoryCompactionResult {
   rows: number;
@@ -207,13 +208,15 @@ export function compactImportedProviderHistory(
     const result = { rows: 0, bytes: 0, batches: 0 };
     let afterRowId = 0;
     for (;;) {
+      const started = yield* Clock.monotonicTimeNanos;
       const batch = yield* providerSync(() => database.compactImportedProviderHistory(afterRowId));
       if (batch.lastRowId === null) return result;
       result.rows += batch.rows;
       result.bytes += batch.bytes;
       result.batches += 1;
       afterRowId = batch.lastRowId;
-      yield* Effect.sleep(pause);
+      const worked = Duration.nanos((yield* Clock.monotonicTimeNanos) - started);
+      yield* Effect.sleep(Duration.max(pause, Duration.times(worked, REST_PER_WORK)));
     }
   });
 }

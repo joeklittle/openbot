@@ -51,8 +51,9 @@ import {
   type ProviderHistoryTurnCursor,
 } from "./database/provider-history-store";
 import { type ProviderSession, ProviderSessions } from "./database/provider-sessions";
-import { pruneDatabaseRetention, type RetentionPruneResult } from "./database/retention-pruner";
+import { pruneDatabaseRetention, type RetentionPruneResult, retentionPruneSteps } from "./database/retention-pruner";
 import { withTransaction } from "./database/sqlite-transaction";
+import { writeInTransactions } from "./database/streaming-writes";
 import { ThreadEventCompaction, type ThreadEventCompactionBatch } from "./database/thread-event-compaction";
 import { ThreadReplay } from "./database/thread-replay";
 import { type StoredThreadSummary, ThreadSummaries } from "./database/thread-summaries";
@@ -353,16 +354,8 @@ export class OpenBotDatabase {
   }
 
   persistStreamingMessages(inputs: readonly StreamingMessageWrite[]): StreamingMessageResult[] {
-    const db = this.connection;
-    return withTransaction(db, () =>
-      inputs.map((input): StreamingMessageResult => {
-        try {
-          return { revision: this.#conversationWrites.persistStreamingMessage(input) };
-        } catch (error) {
-          if (!db.isTransaction) throw error;
-          return { error };
-        }
-      }),
+    return writeInTransactions(this.connection, inputs, (input) =>
+      this.#conversationWrites.persistStreamingMessage(input),
     );
   }
 
@@ -710,6 +703,10 @@ export class OpenBotDatabase {
 
   pruneRetention(): RetentionPruneResult {
     return pruneDatabaseRetention(this.#core);
+  }
+
+  retentionPruneSteps(): Generator<RetentionPruneResult, void, undefined> {
+    return retentionPruneSteps(this.#core);
   }
 
   backfillMessageSearchBatch(batchSize?: number): number {

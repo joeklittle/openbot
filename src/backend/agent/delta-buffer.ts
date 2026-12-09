@@ -1,5 +1,6 @@
 import type { AgentEvent, ConversationSnapshot } from "@openbot/contracts/ipc";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
+import { STREAMING_WRITES_PER_TRANSACTION } from "../database/streaming-writes";
 import type { OpenBotDatabase, StreamingMessageWrite } from "../openbot-database";
 import { perfCount } from "../perf-probe-hooks";
 import type { ConversationRuntime } from "./conversation-runtime";
@@ -113,12 +114,17 @@ export class DeltaBuffer {
     this.#messagesInLastSave = this.#pending.size;
     this.#lastSaveAt = Date.now();
     if (this.#pending.size === 0) return;
-    const waiting = [...this.#pending].map(([key, pending]) => ({
-      key,
-      pending,
-      snapshot: this.#conversation.ensureSnapshot(pending.agentId, pending.publicThreadId),
-    }));
-    this.#pending.clear();
+    const waiting: { key: string; pending: BufferedDelta; snapshot: ConversationSnapshot }[] = [];
+    for (const [key, pending] of this.#pending) {
+      if (waiting.length >= STREAMING_WRITES_PER_TRANSACTION) break;
+      waiting.push({
+        key,
+        pending,
+        snapshot: this.#conversation.ensureSnapshot(pending.agentId, pending.publicThreadId),
+      });
+    }
+    for (const { key } of waiting) this.#pending.delete(key);
+    if (this.#pending.size > 0) this.#tick = setTimeout(() => this.#flushWaiting(), 0);
     let results: ReturnType<OpenBotDatabase["persistStreamingMessages"]>;
     try {
       results = this.#database.persistStreamingMessages(
@@ -127,6 +133,7 @@ export class DeltaBuffer {
     } catch (error) {
       if (!isStorageFailure(error)) throw error;
       this.#saveFailed(error);
+      this.#retryLater();
       for (const { key, pending } of waiting) this.#keep(key, pending);
       return;
     }
@@ -140,7 +147,10 @@ export class DeltaBuffer {
           unexpected ??= result;
           continue;
         }
-        if (!failed) this.#saveFailed(result.error);
+        if (!failed) {
+          this.#saveFailed(result.error);
+          this.#retryLater();
+        }
         failed = true;
         this.#keep(key, pending);
         continue;
@@ -149,6 +159,13 @@ export class DeltaBuffer {
     }
     if (!failed) this.#saved();
     if (unexpected) throw unexpected.error;
+  }
+
+  #retryLater(): void {
+    if (!this.#tick) return;
+    clearTimeout(this.#tick);
+    this.#tick = null;
+    this.#schedule();
   }
 
   #keep(key: string, pending: BufferedDelta): void {
