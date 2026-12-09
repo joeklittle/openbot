@@ -80,7 +80,7 @@ const mistralKey = Effect.fn("PlanUsage.mistralKey")(function* (env: NodeJS.Proc
   const dotEnv = yield* readText(join(mistralHomeDirectory(env), ".env"));
   const fromFile = dotEnv ? dotEnvValue(dotEnv, "MISTRAL_API_KEY") : null;
   if (fromFile) return fromFile;
-  return yield* Effect.sync(() => decodeCredential(readWindowsCredentialBytes(MISTRAL_CREDENTIAL_TARGET))).pipe(
+  return yield* Effect.try(() => decodeCredential(readWindowsCredentialBytes(MISTRAL_CREDENTIAL_TARGET))).pipe(
     Effect.orElseSucceed(() => null),
   );
 });
