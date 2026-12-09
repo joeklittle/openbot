@@ -1,5 +1,6 @@
 import type { AgentEvent, ConversationSnapshot } from "@openbot/contracts/ipc";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
+import { STREAMING_WRITES_PER_TRANSACTION } from "../database/streaming-writes";
 import type { OpenBotDatabase, StreamingMessageWrite } from "../openbot-database";
 import { perfCount } from "../perf-probe-hooks";
 import type { ConversationRuntime } from "./conversation-runtime";
@@ -175,7 +176,7 @@ export class DeltaBuffer {
   #saveWaiting(): void {
     this.#saveTick = null;
     if (this.#messages.size === 0) return;
-    const saving = this.#takeAll();
+    const saving = this.#takeSome();
     perfCount("delta.flush");
     let results: ReturnType<OpenBotDatabase["persistStreamingMessages"]>;
     try {
@@ -185,6 +186,7 @@ export class DeltaBuffer {
     } catch (error) {
       if (!isStorageFailure(error)) throw error;
       this.#saveFailed(error);
+      this.#retryLater();
       for (const { key, message } of saving) this.#keep(key, message);
       return;
     }
@@ -198,7 +200,10 @@ export class DeltaBuffer {
           unexpected ??= result;
           continue;
         }
-        if (!failed) this.#saveFailed(result.error);
+        if (!failed) {
+          this.#saveFailed(result.error);
+          this.#retryLater();
+        }
         failed = true;
         this.#keep(key, message);
         continue;
@@ -218,6 +223,33 @@ export class DeltaBuffer {
     }));
     this.#messages.clear();
     return saving;
+  }
+
+  /**
+   * At most STREAMING_WRITES_PER_TRANSACTION messages per periodic save, so one save never holds the
+   * main process for long; the rest are saved on the next tick.
+   */
+  #takeSome(): SavingMessage[] {
+    const saving: SavingMessage[] = [];
+    for (const [key, message] of this.#messages) {
+      if (saving.length >= STREAMING_WRITES_PER_TRANSACTION) break;
+      saving.push({
+        key,
+        message,
+        snapshot: this.#conversation.ensureSnapshot(message.agentId, message.publicThreadId),
+      });
+    }
+    for (const { key } of saving) this.#messages.delete(key);
+    if (this.#messages.size > 0) this.#saveTick = setTimeout(() => this.#saveWaiting(), 0);
+    return saving;
+  }
+
+  /** After a failed save, wait the normal interval before the next one instead of the next tick. */
+  #retryLater(): void {
+    if (!this.#saveTick) return;
+    clearTimeout(this.#saveTick);
+    this.#saveTick = null;
+    this.#scheduleSave();
   }
 
   #keep(key: string, message: StreamingMessage): void {

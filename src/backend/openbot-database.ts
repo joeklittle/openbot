@@ -64,6 +64,7 @@ import {
   type RetentionPruneResult,
 } from "./database/retention-pruner";
 import { withTransaction } from "./database/sqlite-transaction";
+import { writeInTransactions } from "./database/streaming-writes";
 import { ThreadEventCompaction, type ThreadEventCompactionBatch } from "./database/thread-event-compaction";
 import {
   agentThreadFileHistory,
@@ -423,16 +424,8 @@ export class OpenBotDatabase {
   }
 
   persistStreamingMessages(inputs: readonly StreamingMessageWrite[]): StreamingMessageResult[] {
-    const db = this.connection;
-    return withTransaction(db, () =>
-      inputs.map((input): StreamingMessageResult => {
-        try {
-          return { revision: this.#conversationWrites.persistStreamingMessage(input) };
-        } catch (error) {
-          if (!db.isTransaction) throw error;
-          return { error };
-        }
-      }),
+    return writeInTransactions(this.connection, inputs, (input) =>
+      this.#conversationWrites.persistStreamingMessage(input),
     );
   }
 
