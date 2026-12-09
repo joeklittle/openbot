@@ -1,4 +1,5 @@
-import type { AccountUsage } from "@openbot/contracts/ipc";
+import { usageQuotaForModel } from "@openbot/contracts/agent-providers";
+import type { AccountUsage, AccountUsageWindow } from "@openbot/contracts/ipc";
 import { Effect, Exit, Scope } from "effect";
 import type { AgentProvider } from "../agent-client";
 import type { ModelAccountUsage } from "./account-usage";
@@ -179,7 +180,7 @@ export class ModelRecovery {
       this.#unknown(key, state);
       return;
     }
-    const resetsAt = spentWindowReset(usage);
+    const resetsAt = spentWindowReset(usage, state.limit.model);
     if (resetsAt === null && usage.modelWindowUnknown) {
       this.#unknown(key, state);
       return;
@@ -228,14 +229,44 @@ function untimedHoldMs(strikes: number): number {
   return Math.min(UNTIMED_HOLD_MAX_MS, UNTIMED_HOLD_MS * 2 ** (strikes - 1));
 }
 
-export function spentWindowReset(usage: AccountUsage): number | null {
+/**
+ * A plan window at or above this share counts as used up: no new turn starts on it, and agents moved
+ * off it come back only once it is below again. Set OPENBOT_PLAN_ROOM_PERCENT (50-100) to change it.
+ */
+const DEFAULT_PLAN_ROOM_PERCENT = 97;
+
+export function planRoomPercent(env: NodeJS.ProcessEnv = process.env): number {
+  const value = Number(env.OPENBOT_PLAN_ROOM_PERCENT);
+  return env.OPENBOT_PLAN_ROOM_PERCENT?.trim() && Number.isFinite(value)
+    ? Math.max(50, Math.min(100, value))
+    : DEFAULT_PLAN_ROOM_PERCENT;
+}
+
+/** The latest future reset among the windows at or above the room mark, or null. */
+export function spentWindowReset(usage: AccountUsage, model: string | null = null): number | null {
   const now = Date.now() / 1_000;
   let latest: number | null = null;
-  for (const limit of usage.limits) {
-    for (const window of [limit.primary, limit.secondary]) {
-      if (!window || window.usedPercent < 100 || window.resetsAt === null || window.resetsAt <= now) continue;
-      latest = Math.max(latest ?? window.resetsAt, window.resetsAt);
-    }
+  for (const window of fullWindows(usage, model, planRoomPercent())) {
+    if (window.resetsAt === null || window.resetsAt <= now) continue;
+    latest = Math.max(latest ?? window.resetsAt, window.resetsAt);
   }
   return latest;
+}
+
+/**
+ * The windows of a reading at or above `mark` percent. A window that has already reset counts as empty.
+ * Where the reading splits quota by model group (Antigravity), the agent's model picks the group.
+ */
+export function fullWindows(usage: AccountUsage, model: string | null, mark: number): AccountUsageWindow[] {
+  const now = Date.now() / 1_000;
+  return usage.limits.flatMap((limit) => {
+    if (limit.readFailed) return [];
+    const quota = usageQuotaForModel(limit, model) ?? limit;
+    const windows =
+      quota === limit ? [limit.primary, limit.secondary, limit.tertiary] : [quota.primary, quota.secondary];
+    return windows.filter(
+      (window): window is AccountUsageWindow =>
+        window != null && window.usedPercent >= mark && !(window.resetsAt !== null && window.resetsAt <= now),
+    );
+  });
 }

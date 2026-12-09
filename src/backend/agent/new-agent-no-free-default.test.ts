@@ -25,13 +25,13 @@ describe("an OpenCode model nobody named", () => {
   it("starts a new agent on the first paid model, past the free ones", () => {
     expect(startingModel("opencode", listed, unnamed)?.id).toBe(deepseek.id);
     expect(creationModel({ provider: "opencode" }, listed)?.model.id).toBe(deepseek.id);
-    expect(requestedToolModel({ provider: "opencode" }, listed)?.id).toBe(deepseek.id);
+    expect(requestedToolModel({ provider: "opencode" }, listed, [])?.id).toBe(deepseek.id);
   });
 
   it("does not fall back to a free model when no paid one is listed", () => {
     expect(startingModel("opencode", [beamFree, bigPickle], unnamed)).toBeNull();
     expect(() => creationModel({ provider: "opencode" }, [beamFree, bigPickle])).toThrow();
-    expect(requestedToolModel({ provider: "opencode" }, [beamFree, bigPickle])).toBeNull();
+    expect(requestedToolModel({ provider: "opencode" }, [beamFree, bigPickle], [])).toBeNull();
   });
 
   it("moves on to another provider rather than a free OpenCode model", () => {
@@ -45,6 +45,6 @@ describe("an OpenCode model nobody named", () => {
   it("still uses a free model that was named", () => {
     expect(startingModel("opencode", listed, { provider: "opencode", model: beamFree.id })?.id).toBe(beamFree.id);
     expect(creationModel({ provider: "opencode", model: beamFree.id }, listed)?.model.id).toBe(beamFree.id);
-    expect(requestedToolModel({ provider: "opencode", model: beamFree.id }, listed)?.id).toBe(beamFree.id);
+    expect(requestedToolModel({ provider: "opencode", model: beamFree.id }, listed, [])?.id).toBe(beamFree.id);
   });
 });

@@ -68,7 +68,7 @@ import type { MemoryHold } from "./memory-hold";
 import { isLanguageSample, userLanguageSample } from "./openbot-personality";
 import type { PlanContinuation } from "./plan-continuation";
 import type { ProfileSave } from "./profile-save";
-import { isPlanLimitDiagnostic, providerResetDelayMs, usageLimitCause } from "./provider-diagnostics";
+import { isPlanLimitDiagnostic, providerResetAt, providerResetDelayMs, usageLimitCause } from "./provider-diagnostics";
 import type { ProviderRuntime } from "./provider-runtime";
 import type { RoutineScheduler } from "./routine-scheduler";
 import { RoutineStartRetry } from "./routine-start-retry";
@@ -813,6 +813,8 @@ export class DrainScheduler {
         if (taskId === null) yield* this.#hooks.startRequestedNewChat(agentId);
         return;
       }
+      // A plan nearly used up: mark the model limited, so this turn starts on a backup model instead.
+      if (yield* this.#usageLimits.roomShort(agentId)) return;
       const planNote = context.planContinuation?.queued
         ? this.#planContinuation.claim(
             agentId,
@@ -1616,10 +1618,20 @@ export class DrainScheduler {
               for (const item of batch)
                 yield* this.#mailbox.restoreQueued(item.delivery.id).pipe(toDeliveryStartFailed);
               this.#mailboxSync.emitQueue(delivery.recipientAgentId);
-              yield* this.#usageLimits.reached(delivery.recipientAgentId, null, requestedModel, requestedRun);
+              yield* this.#usageLimits.reached(
+                delivery.recipientAgentId,
+                providerResetAt(detail),
+                requestedModel,
+                requestedRun,
+              );
               return;
             }
-            yield* this.#usageLimits.reached(delivery.recipientAgentId, null, requestedModel, requestedRun);
+            yield* this.#usageLimits.reached(
+              delivery.recipientAgentId,
+              providerResetAt(detail),
+              requestedModel,
+              requestedRun,
+            );
             if (context.resumeAfterUsageLimit && (yield* this.#hooks.requeueChannelDelivery(delivery.id, true))) {
               yield* this.#mailbox.restoreQueued(delivery.id).pipe(toDeliveryStartFailed);
               this.#mailboxSync.emitQueue(delivery.recipientAgentId);

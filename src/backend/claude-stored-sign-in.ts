@@ -74,9 +74,26 @@ const CredentialManagerParts = Schema.Struct({ n: Schema.Int, l: Schema.Int });
 type CredentialRead = (target: string) => string | null;
 
 let windowsCredentialRead: CredentialRead | undefined;
+let windowsCredentialBytes: ((target: string) => Buffer | null) | undefined;
 
 function loadWindowsCredentialRead(): CredentialRead {
   if (windowsCredentialRead) return windowsCredentialRead;
+  const bytes = loadWindowsCredentialBytes();
+  windowsCredentialRead = (target) => bytes(target)?.toString("utf8") ?? null;
+  return windowsCredentialRead;
+}
+
+/**
+ * A generic Windows Credential Manager entry as its raw bytes, or null when there is none. Callers
+ * decode it: Claude Code stores UTF-8, Python's keyring (Mistral Vibe) stores UTF-16LE.
+ */
+export function readWindowsCredentialBytes(target: string): Buffer | null {
+  if (platform() !== "win32") return null;
+  return loadWindowsCredentialBytes()(target);
+}
+
+function loadWindowsCredentialBytes(): (target: string) => Buffer | null {
+  if (windowsCredentialBytes) return windowsCredentialBytes;
   const koffi: typeof Koffi = requireModule("koffi");
   const advapi32 = koffi.load("advapi32.dll");
   const credentialType = koffi.struct({
@@ -97,18 +114,18 @@ function loadWindowsCredentialRead(): CredentialRead {
     "int __stdcall CredReadW(const char16_t *target, uint32_t type, uint32_t flags, _Out_ void **credential)",
   );
   const credFree: (buffer: bigint) => void = advapi32.func("void __stdcall CredFree(void *buffer)");
-  windowsCredentialRead = (target) => {
+  windowsCredentialBytes = (target) => {
     const credential: [bigint | null] = [null];
     if (!credRead(target, CRED_TYPE_GENERIC, 0, credential) || !credential[0]) return null;
     try {
       const { CredentialBlob: blob, CredentialBlobSize: size } = koffi.decode(credential[0], credentialType);
       if (!blob || !size) return null;
-      return Buffer.from(new Uint8Array(koffi.view(blob, size))).toString("utf8");
+      return Buffer.from(new Uint8Array(koffi.view(blob, size)));
     } finally {
       credFree(credential[0]);
     }
   };
-  return windowsCredentialRead;
+  return windowsCredentialBytes;
 }
 
 function readCredentialManager(service: string, read: CredentialRead): string | null {

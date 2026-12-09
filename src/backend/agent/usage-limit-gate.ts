@@ -1,16 +1,30 @@
+import { agentProviderDescriptor } from "@openbot/contracts/agent-providers";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
-import type { AgentEvent, AgentRuntimeSnapshot } from "@openbot/contracts/ipc";
-import { Effect, Exit, Schema, Scope } from "effect";
+import type { AccountUsage, AgentEvent, AgentRuntimeSnapshot } from "@openbot/contracts/ipc";
+import { createOpenBotLogger } from "@openbot/logging";
+import { Effect, Exit, Schema, Scope, Semaphore } from "effect";
 import type { AgentProvider } from "../agent-client";
 import type { AgentStore } from "../agent-store";
 import { causeHelpers } from "../effect-boundary";
+import { PLAN_USAGE_PROVIDERS } from "../plan-usage";
 import type { ModelAccountUsage } from "./account-usage";
-import { ModelRecovery, type ReturnCheck, spentWindowReset } from "./model-recovery";
+import { backupOrderMode } from "./backup-order";
+import { fullWindows, ModelRecovery, planRoomPercent, type ReturnCheck, spentWindowReset } from "./model-recovery";
 import { agentProviderAccount as accountOf, providerForAgent } from "./thread-items";
+
+const logger = createOpenBotLogger("usage-limit-gate");
 
 export const USAGE_LIMIT_METHOD = "openbot/usageLimit";
 
 const USAGE_LIMIT_RECHECK_MS = 15 * 60_000;
+
+/** How long one plan reading serves the room check before it is read again. */
+const ROOM_READ_MS = 2 * 60_000;
+
+/** Whether OpenBot can read this provider's plan usage before a turn. */
+export function readsPlanRoom(provider: AgentProvider): boolean {
+  return agentProviderDescriptor(provider).reportsUsage || PLAN_USAGE_PROVIDERS.has(provider);
+}
 
 const RESET_GRACE_MS = 30_000;
 
@@ -21,6 +35,12 @@ const REFUSED_CREDENTIAL_HOLD_MAX_MS = 60 * 60_000;
 const MAX_TIMER_MS = 2_147_483_647;
 
 const RETURN_READ_TIMEOUT_MS = 10_000;
+
+/** How old a plan reading may be and still order backups. */
+const STANDING_READ_MS = 15 * 60_000;
+
+/** How long a move waits for its backups' plan readings before it goes in listed order. */
+const BACKUP_READ_WAIT_MS = 5_000;
 
 export interface UsageLimitHooks {
   emit(event: AgentEvent): void;
@@ -97,6 +117,8 @@ export class UsageLimitGate {
   readonly #tries = new Map<string, string>();
   readonly #readReleased = new Map<string, number>();
   readonly #recovery: ModelRecovery;
+  readonly #roomReads = new Map<string, { at: number; usage: AccountUsage | null }>();
+  readonly #roomLocks = new Map<string, ReturnType<typeof Semaphore.makeUnsafe>>();
 
   constructor(options: UsageLimitGateOptions) {
     this.#store = options.store;
@@ -367,7 +389,9 @@ export class UsageLimitGate {
     else if (limit.resetsAt === null) limit.readBlind = false;
     this.#limits.set(key, limit);
     this.#arm(key, limit);
-    yield* this.#hooks.held(this.#heldAgents(limit).map((held) => held.id));
+    const heldIds = this.#heldAgents(limit).map((held) => held.id);
+    yield* this.#readBackupPlans(heldIds);
+    yield* this.#hooks.held(heldIds);
     this.#hooks.emitRuntimeSnapshot();
     if (limit.resetsAt !== null) {
       this.#announce(agentId, limit);
@@ -396,8 +420,84 @@ export class UsageLimitGate {
       Effect.timeoutOrElse({ duration: RETURN_READ_TIMEOUT_MS, orElse: () => Effect.succeed(null) }),
       Effect.catch(() => Effect.succeed(null)),
     );
-    return usage ? spentWindowReset(usage) : null;
+    return usage ? spentWindowReset(usage, model ?? agent.model) : null;
   }).bind(this);
+
+  /**
+   * Before a turn starts: when the agent's plan has a window at or above the room mark, mark its
+   * model limited (as a usage limit would) and say so, so the turn goes to a backup model instead of
+   * running into the limit. A reading that fails or is missing never holds a turn.
+   */
+  readonly roomShort = Effect.fn("UsageLimitGate.roomShort")(function* (this: UsageLimitGate, agentId: string) {
+    const agent = this.#agent(agentId);
+    if (!agent) return false;
+    const provider = providerForAgent(agent);
+    if (!readsPlanRoom(provider)) return false;
+    const accountId = accountOf(agent);
+    const key = limitKey(provider, accountId, agent.model);
+    if (this.#limits.has(key)) return false;
+    const usage = yield* this.#roomReading(key, { provider, accountId, model: agent.model });
+    const mark = planRoomPercent();
+    const short = usage ? fullWindows(usage, agent.model, mark) : [];
+    if (short.length === 0) return false;
+    const resetsAt = short.reduce<number | null>(
+      (latest, window) => (window.resetsAt === null ? latest : Math.max(latest ?? window.resetsAt, window.resetsAt)),
+      null,
+    );
+    logger.info("A plan window is nearly used up, so no new turn starts on it.", {
+      agentId,
+      provider,
+      model: agent.model,
+      usedPercent: Math.max(...short.map((window) => window.usedPercent)),
+      mark,
+      resetsAt,
+    });
+    yield* this.reached(agentId, resetsAt, agent.model);
+    return true;
+  }).bind(this);
+
+  /** The last plan reading for a model, if recent enough to order backups by; null when there is none. */
+  planReading(limit: UsageLimitKey): AccountUsage | null {
+    const kept = this.#roomReads.get(limitKey(limit.provider, limit.accountId, limit.model));
+    return kept && Date.now() - kept.at < STANDING_READ_MS ? kept.usage : null;
+  }
+
+  /** Reads the plans of the agents' backups (briefly), so a move can take the one whose room expires first. */
+  #readBackupPlans(agentIds: readonly string[]): Effect.Effect<void> {
+    if (backupOrderMode() === "listed") return Effect.void;
+    const wanted = new Map<string, UsageLimitKey>();
+    for (const agentId of agentIds)
+      for (const choice of this.#agent(agentId)?.backupModels?.order ?? []) {
+        const accountId = accountOf(choice);
+        const key = limitKey(choice.provider, accountId, choice.model);
+        if (readsPlanRoom(choice.provider) && !this.#limits.has(key))
+          wanted.set(key, { provider: choice.provider, accountId, model: choice.model });
+      }
+    if (wanted.size < 2) return Effect.void;
+    return Effect.forEach([...wanted], ([key, limit]) => this.#roomReading(key, limit), {
+      concurrency: "unbounded",
+      discard: true,
+    }).pipe(Effect.timeoutOrElse({ duration: BACKUP_READ_WAIT_MS, orElse: () => Effect.void }));
+  }
+
+  #roomReading(key: string, limit: UsageLimitKey): Effect.Effect<AccountUsage | null> {
+    let lock = this.#roomLocks.get(key);
+    if (!lock) {
+      lock = Semaphore.makeUnsafe(1);
+      this.#roomLocks.set(key, lock);
+    }
+    return lock.withPermit(
+      Effect.suspend(() => {
+        const kept = this.#roomReads.get(key);
+        if (kept && Date.now() - kept.at < ROOM_READ_MS) return Effect.succeed(kept.usage);
+        return this.#hooks.readUsage(limit.provider, limit.model, limit.accountId).pipe(
+          Effect.timeoutOrElse({ duration: RETURN_READ_TIMEOUT_MS, orElse: () => Effect.succeed(null) }),
+          Effect.catch(() => Effect.succeed(null)),
+          Effect.tap((usage) => Effect.sync(() => this.#roomReads.set(key, { at: Date.now(), usage }))),
+        );
+      }),
+    );
+  }
 
   readonly completed = Effect.fn("UsageLimitGate.completed")(function* (
     this: UsageLimitGate,
@@ -468,6 +568,7 @@ export class UsageLimitGate {
     this.#readReleased.clear();
     yield* this.#recovery.dispose();
     this.#announced.clear();
+    this.#roomReads.clear();
     yield* Scope.close(this.#scope, Exit.void);
     this.#scope = Scope.makeUnsafe();
   }).bind(this);
@@ -558,7 +659,7 @@ export class UsageLimitGate {
     if (this.#limits.get(key) !== limit) return null;
     if (limit.resetsAt !== null && !limit.resetFromUsage && limit.resetsAt !== named) return limit.resetsAt;
     if (!usage?.limits.some((reading) => reading.primary || reading.secondary)) return undefined;
-    const resetsAt = spentWindowReset(usage);
+    const resetsAt = spentWindowReset(usage, limit.model);
     if (resetsAt === null) return usage.modelWindowUnknown ? undefined : null;
     if (named !== null) {
       this.#arm(key, limit);
@@ -577,6 +678,7 @@ export class UsageLimitGate {
     if (!limit) return;
     if (limit.timer) clearTimeout(limit.timer);
     this.#limits.delete(key);
+    this.#roomReads.delete(key);
     for (const [agentId, tryKey] of this.#tries) if (tryKey === key) this.#tries.delete(agentId);
     if (reset && ![...this.#limits.values()].some((other) => other.provider === limit.provider))
       this.#announced.delete(limit.provider);
