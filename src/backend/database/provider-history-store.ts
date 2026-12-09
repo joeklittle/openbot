@@ -444,6 +444,39 @@ export class ProviderHistoryStore {
     });
   }
 
+  dropRetiredItems(cutoff: string): ProviderHistoryCompactionBatch {
+    return this.#transaction((db) => {
+      const session = databaseRow(
+        db
+          .prepare(
+            `SELECT i.session_id FROM provider_history_imports i
+             WHERE i.provider NOT IN ${COMPACTED_PROVIDERS_SQL} AND i.state = 'complete' AND i.updated_at < ?
+               AND EXISTS (SELECT 1 FROM projection_provider_sessions p
+                           WHERE p.provider = i.provider AND p.external_session_id = i.external_session_id
+                             AND p.state = 'inactive' AND p.updated_at < ? AND p.updated_at <= i.updated_at)
+               AND NOT EXISTS (SELECT 1 FROM provider_history_turns t
+                               WHERE t.session_id = i.session_id AND t.updated_at >= ?)
+               AND EXISTS (SELECT 1 FROM provider_history_staging s WHERE s.session_id = i.session_id)
+             LIMIT 1`,
+          )
+          .get(cutoff, cutoff, cutoff),
+      );
+      if (!session) return { lastRowId: null, rows: 0, bytes: 0 };
+      const rows = databaseRows(
+        db
+          .prepare("SELECT rowid AS row_id FROM provider_history_staging WHERE session_id = ? LIMIT ?")
+          .all(requiredStringColumn(session, "session_id"), COMPACTION_BATCH_ROWS),
+      );
+      const remove = db.prepare("DELETE FROM provider_history_staging WHERE rowid = ?");
+      let lastRowId = 0;
+      for (const row of rows) {
+        lastRowId = requiredNumberColumn(row, "row_id");
+        remove.run(lastRowId);
+      }
+      return { lastRowId: rows.length === 0 ? null : lastRowId, rows: rows.length, bytes: 0 };
+    });
+  }
+
   #hasCompactedItems(db: DatabaseSync, sessionId: string, turnId: string): boolean {
     return (
       databaseRow(
