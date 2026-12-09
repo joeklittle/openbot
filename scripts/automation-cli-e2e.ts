@@ -87,6 +87,7 @@ const routines = new Map<string, Routine>();
 const instructions = new Map<string, string>([["agent-ada", "# Ada\nBe brief."]]);
 let busy = false;
 let approvalCommand: string | null = null;
+let quits = 0;
 let automationRunsPerHour = DEFAULT_AGENT_DEFAULTS.automationRunsPerHour;
 
 function deliveryState(
@@ -255,6 +256,12 @@ const options: ConstructorParameters<typeof AutomationServer>[0] = {
     cleared.push(agentId);
     return Effect.void;
   },
+  quitApp: {
+    blockers: () => (busy ? ["agent-turn"] : []),
+    quit: () => {
+      quits += 1;
+    },
+  },
 };
 let server = new AutomationServer(options);
 let restarted: Promise<void> | null = null;
@@ -321,6 +328,17 @@ async function post(path: string, body: RawRequest): Promise<number> {
   });
   outputs.push(await response.text());
   return response.status;
+}
+async function quitRequest(method: string, authorized = true) {
+  const url = readFileSync(join(root, "url"), "utf8").trim();
+  const token = readFileSync(join(root, "token"), "utf8").trim();
+  const response = await fetch(`${url}/v1/app/quit`, {
+    method,
+    headers: authorized ? { Authorization: `Bearer ${token}` } : {},
+  });
+  const body = await response.json();
+  await new Promise((settled) => setImmediate(settled));
+  return { status: response.status, body, quits };
 }
 
 try {
@@ -691,7 +709,32 @@ try {
   await check("new-chat while the agent works exits 1 with its reason", ["agent", "new-chat", "Ada"], 1, (run) => {
     return run.stderr.includes("Wait for the active turn to finish.") && cleared.length === 1;
   });
+  const busyQuit = await quitRequest("POST");
+  checks.push({
+    name: "a quit request while the app is busy is refused with its reasons and does not quit",
+    passed:
+      busyQuit.status === 409 &&
+      JSON.stringify(busyQuit.body) === JSON.stringify({ error: "busy", reasons: ["agent-turn"] }) &&
+      busyQuit.quits === 0,
+    detail: busyQuit,
+  });
   busy = false;
+  const unauthorizedQuit = await quitRequest("POST", false);
+  const getQuit = await quitRequest("GET");
+  checks.push({
+    name: "a quit request without the token or with GET does not quit",
+    passed: unauthorizedQuit.status === 401 && getQuit.status === 405 && getQuit.quits === 0,
+    detail: { unauthorizedQuit, getQuit },
+  });
+  const idleQuit = await quitRequest("POST");
+  checks.push({
+    name: "a quit request while the app is idle quits once",
+    passed:
+      idleQuit.status === 202 &&
+      JSON.stringify(idleQuit.body) === JSON.stringify({ ok: true, quitting: true }) &&
+      idleQuit.quits === 1,
+    detail: idleQuit,
+  });
   await Effect.runPromise(server.stop());
   await check("a stopped app exits 5", ["list"], 5, (run) => run.stderr.includes("OpenBot is not running"));
   await check("a wrong command line exits 2 also when the app is stopped", ["agent", "foo", "Ada"], 2, (run) =>
