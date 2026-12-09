@@ -2525,6 +2525,7 @@ export async function createApplicationServices({
     turnAnswer,
     updateAgent: (input) => service.updateAgent(input),
     clearAgentContext: (agentId) => service.clearAgentContext(agentId),
+    quitApp: { blockers: () => describeRestartReadiness().reasons, quit: () => app.quit() },
   });
   await Effect.runPromise(automation.removeStaleFiles());
   service.on("event", (event) => {

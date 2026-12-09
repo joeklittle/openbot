@@ -35,6 +35,7 @@ import type { AgentLifecycleFailed, AgentService } from "../backend/agent-servic
 import { writeFileAtomically } from "../backend/atomic-json-file";
 import { AUTOMATION_HEADERS_FILE, AUTOMATION_TOKEN_FILE, AUTOMATION_URL_FILE } from "../backend/automation-command";
 import { causeHelpers, runCauseEffect } from "../backend/effect-boundary";
+import { AUTOMATION_QUIT_PATH, type QuitControl, quitRoute } from "./automation-quit";
 import { readBodyWithin } from "./http-body";
 import { listenLoopback } from "./listen-loopback";
 import { HttpError } from "./team-api/http-error";
@@ -89,6 +90,7 @@ export interface AutomationServerOptions {
   turnAnswer: (agentId: string, turnId: string) => string | null;
   updateAgent: (input: UpdateAgentInput) => Effect.Effect<UpdatedAgent, { readonly cause: unknown }>;
   clearAgentContext: (agentId: string) => Effect.Effect<void, { readonly cause: unknown }>;
+  quitApp?: QuitControl;
 }
 
 export class AutomationServer {
@@ -201,6 +203,16 @@ export class AutomationServer {
       if (path === "/v1/agents") {
         if (request.method !== "GET") return send(response, 405, { error: "method not allowed" });
         return send(response, 200, this.#listAgents());
+      }
+      if (path === AUTOMATION_QUIT_PATH) {
+        const quitApp = this.#options.quitApp;
+        const route = quitRoute(request.method, quitApp);
+        send(response, route.status, route.body);
+        if (route.quit && quitApp) {
+          logger.info("A local script asked OpenBot to quit.");
+          setImmediate(quitApp.quit);
+        }
+        return;
       }
       const agentMatch = AGENT_PATH.exec(path);
       if (agentMatch?.[1] && agentMatch[2]) {

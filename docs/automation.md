@@ -205,6 +205,16 @@ each call. A successful response is `200 { "ok": true }`. While the agent works,
 its queue, the answer is `409` with the reason; wait and retry. This request does not use the
 request limit.
 
+### `POST /v1/app/quit`
+
+No body. This is the same as **Quit**: OpenBot saves its state, stops its providers and records a
+clean exit, so a maintenance script on this computer (a database backup, a new build) does not have
+to force the process closed. A successful response is `202 { "ok": true, "quitting": true }`, and
+OpenBot quits right after it; wait for the process to end. While a turn, a routine run, browser
+control, a file transfer, an update or startup is in progress, the answer is
+`409 { "error": "busy", "reasons": [...] }` and OpenBot keeps running; wait and retry. A build that
+does not offer this route answers `404`.
+
 ### `GET /v1/agents/:agentId/pending`
 
 Poll this route for requests that need a person. No conversation history or browser content is
