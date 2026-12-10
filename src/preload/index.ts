@@ -53,6 +53,7 @@ import {
   decodeCreditsHoldResult,
   decodeDashboardPageList,
   decodeDashboardSnapshot,
+  decodeDecisionPanelResult,
   decodeHermesImportPreview,
   decodeHermesImportResult,
   decodeHostAgentLimit,
@@ -1952,6 +1953,9 @@ const openbotApi: OpenBotDesktopApi = {
       }),
     onEvent: (listener) => serversGroup.onEvent((servers) => listener(rememberActiveServer(servers))),
   },
+  decisionPanel: bridgeGroup(IPC_ENDPOINTS.decisionPanel, {
+    read: decodeDecisionPanelResult,
+  }),
   plugins: bridgeGroup(IPC_ENDPOINTS.plugins, {
     takePendingListing: decodePendingListing,
     openListing: dropInvalid(decodePendingListing),
