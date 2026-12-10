@@ -180,6 +180,47 @@ describe("the room check before a turn", () => {
     expect(await Effect.runPromise(gate.spentWindowReset("a"))).toBeNull();
   });
 
+  it("keeps the fleet held when a turn already running on the full plan finishes", async () => {
+    const { gate } = setup([cc("a"), cc("b")], () => weekly(98));
+    expect(await room(gate, "a")).toBe(true);
+    await Effect.runPromise(gate.completed("b"));
+    expect(gate.mayDrain("a")).toBe(false);
+    expect(gate.mayDrain("b")).toBe(false);
+  });
+
+  it("releases the hold when a finished turn's plan reads below the mark again", async () => {
+    const reading = { value: weekly(98) };
+    const { gate } = setup([cc("a"), cc("b")], () => reading.value);
+    expect(await room(gate, "a")).toBe(true);
+    reading.value = weekly(40);
+    await new Promise((done) => setTimeout(done, 0));
+    const later = Date.now() + 3 * 60_000;
+    const realNow = Date.now;
+    Date.now = () => later;
+    try {
+      await Effect.runPromise(gate.completed("b"));
+    } finally {
+      Date.now = realNow;
+    }
+    expect(gate.mayDrain("a")).toBe(true);
+  });
+
+  it("still releases a real limit at once when the plan cannot be read", async () => {
+    const reading: { value: AccountUsage | null | "fail" } = { value: weekly(98) };
+    const { gate } = setup([cc("a")], () => reading.value);
+    expect(await room(gate, "a")).toBe(true);
+    reading.value = "fail";
+    const later = Date.now() + 3 * 60_000;
+    const realNow = Date.now;
+    Date.now = () => later;
+    try {
+      await Effect.runPromise(gate.completed("a"));
+    } finally {
+      Date.now = realNow;
+    }
+    expect(gate.mayDrain("a")).toBe(true);
+  });
+
   it("takes the mark from OPENBOT_PLAN_ROOM_PERCENT within 50-100", () => {
     expect(planRoomPercent({})).toBe(97);
     expect(planRoomPercent({ OPENBOT_PLAN_ROOM_PERCENT: "90" })).toBe(90);

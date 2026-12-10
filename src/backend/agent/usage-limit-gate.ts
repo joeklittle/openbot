@@ -464,12 +464,32 @@ export class UsageLimitGate {
     const key = limitKey(provider, accountOf(agent), model ?? agent.model);
     this.#readReleased.delete(key);
     this.#refusals.delete(key);
+    if (yield* this.#stillFull(key, { provider, accountId: accountOf(agent), model: model ?? agent.model })) {
+      logger.info(
+        "A turn finished on a plan that is still nearly used up, so the other agents stay on their backups.",
+        {
+          agentId,
+          provider,
+          model: model ?? agent.model,
+        },
+      );
+      if (this.#failures.has(key)) yield* this.#releaseFailure(key);
+      return;
+    }
     if (this.#forgetReturnHold(key))
       yield* this.#hooks.released({ provider, accountId: accountOf(agent), model: model ?? agent.model });
     if (this.#limits.has(key)) yield* this.#release(key);
     if (this.#failures.has(key)) yield* this.#releaseFailure(key);
     if (![...this.#limits.values()].some((limit) => limit.provider === provider)) this.#announced.delete(provider);
   }).bind(this);
+
+  #stillFull(key: string, limit: UsageLimitKey): Effect.Effect<boolean> {
+    const held = this.#limits.has(key) || this.#returnHolds.get(key)?.spent === true;
+    if (!held || !readsPlanRoom(limit.provider)) return Effect.succeed(false);
+    return this.#roomReading(key, limit).pipe(
+      Effect.map((usage) => (usage ? fullWindows(usage, limit.model, planRoomPercent()).length > 0 : false)),
+    );
+  }
 
   readonly accountReset = Effect.fn("UsageLimitGate.accountReset")(function* (
     this: UsageLimitGate,
