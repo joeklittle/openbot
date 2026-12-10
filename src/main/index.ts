@@ -95,6 +95,7 @@ import { creditsIpcHandlers } from "./ipc/credits-handlers";
 import { crmIpcHandlers } from "./ipc/crm-handlers";
 import { customAgentIpcHandlers } from "./ipc/custom-agent-handlers";
 import { customProviderIpcHandlers } from "./ipc/custom-provider-handlers";
+import { decisionPanelIpcHandlers } from "./ipc/decision-panel-handlers";
 import { registerIpcGroups } from "./ipc/define-ipc-group";
 import { dynamicIslandIpcHandlers } from "./ipc/dynamic-island-handlers";
 import { eventsIpcHandlers } from "./ipc/events-handlers";
@@ -1029,6 +1030,7 @@ function registerIpcHandlers({
       remoteServers,
       takePendingInvite: () => takePendingDeepLink("invite")?.url ?? null,
     }),
+    ...decisionPanelIpcHandlers(),
     ...pluginIpcHandlers({
       takePendingPluginSlug: () => takePendingDeepLink("plugin")?.slug ?? null,
     }),

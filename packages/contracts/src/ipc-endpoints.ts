@@ -355,6 +355,7 @@ import type {
   SaveCustomProviderInput,
   UpdateCustomProviderInput,
 } from "./ipc-custom-providers";
+import type { DecisionPanel } from "./ipc-decision-panel";
 import type {
   BrowserTakeoverPage,
   DynamicIslandAction,
@@ -2132,6 +2133,10 @@ export const IPC_ENDPOINTS = {
     ),
   },
 
+  decisionPanel: {
+    read: request<string, DecisionPanel | null>()("decision-panel:read"),
+  },
+
   remoteDesktop: {
     checkSetup: request<string, RemoteDesktopSetupStatus>()("remote-desktop:check-setup"),
     openSetup: request<RemoteDesktopSetupAction, void>()("remote-desktop:open-setup"),
@@ -2214,6 +2219,7 @@ export const IPC_GROUP_PATHS = {
   host: "host",
   events: "events",
   remoteDesktop: "remoteDesktop",
+  decisionPanel: "decisionPanel",
 } as const satisfies { readonly [Group in keyof IpcEndpoints]: string | null };
 
 export type IpcGroupName = keyof IpcEndpoints;

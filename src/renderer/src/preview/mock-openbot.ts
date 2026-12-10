@@ -3706,6 +3706,9 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     },
     servers: mockTeam.servers,
     localServers: mockTeam.localServers,
+    decisionPanel: {
+      read: async () => null,
+    },
     plugins: {
       takePendingListing: async () => null,
       onOpenListing: (listener) => {

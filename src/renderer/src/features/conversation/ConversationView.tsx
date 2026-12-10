@@ -10,6 +10,7 @@ import { createEffect, Show } from "solid-js";
 import { deviceQuoteShortcut } from "../../send-shortcut-preference";
 import { agentFolderCalls } from "./agent-folders-port";
 import { ConversationComposer } from "./ConversationComposer";
+import { ConversationDecisionPanel } from "./ConversationDecisionPanel";
 import { ConversationHeader } from "./ConversationHeader";
 import { ConversationPanels } from "./ConversationPanels";
 import { ConversationThread } from "./ConversationThread";
@@ -143,7 +144,7 @@ export function ConversationView(props: ConversationProps) {
         </Show>
         <ConversationHeader />
         {props.notice}
-
+        <ConversationDecisionPanel />
         <ConversationTimeline />
         <ConversationComposer />
         <Show when={sideThreadOpen()}>
