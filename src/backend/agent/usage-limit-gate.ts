@@ -490,9 +490,18 @@ export class UsageLimitGate {
       Effect.suspend(() => {
         const kept = this.#roomReads.get(key);
         if (kept && Date.now() - kept.at < ROOM_READ_MS) return Effect.succeed(kept.usage);
+        const unread = (reason: string) =>
+          Effect.sync(() => {
+            logger.warn("A plan reading failed, so this check cannot hold a turn.", {
+              provider: limit.provider,
+              model: limit.model,
+              reason,
+            });
+            return null;
+          });
         return this.#hooks.readUsage(limit.provider, limit.model, limit.accountId).pipe(
-          Effect.timeoutOrElse({ duration: RETURN_READ_TIMEOUT_MS, orElse: () => Effect.succeed(null) }),
-          Effect.catch(() => Effect.succeed(null)),
+          Effect.timeoutOrElse({ duration: RETURN_READ_TIMEOUT_MS, orElse: () => unread("timeout") }),
+          Effect.catch(() => unread("error")),
           Effect.tap((usage) => Effect.sync(() => this.#roomReads.set(key, { at: Date.now(), usage }))),
         );
       }),
