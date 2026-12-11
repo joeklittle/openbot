@@ -71,7 +71,8 @@ interface GoUsageCredential {
 }
 
 export const readOpenCodeGoUsage = Effect.fn("OpenCode.readGoUsage")(function* (apiKey: string | null) {
-  const credentials = apiKey ? [{ token: apiKey }] : yield* readOwnCredentials();
+  // A given key the usage route refuses must not end the reading: OpenCode's own keys come next.
+  const credentials = distinctCredentials([keyCredential(apiKey ?? undefined), ...(yield* readOwnCredentials())]);
   for (const credential of credentials) {
     const usage = yield* readGoUsage(credential);
     if (usage) return usage;
