@@ -1174,8 +1174,9 @@ export class ProviderRuntime implements ProviderPort {
         .usageFor(scope.provider, account.id, scope.model)
         .pipe(toProviderOperationFailed);
     const plan = readPlanUsage(scope.provider, { ...process.env, ...this.#credentials.agentEnvironment?.() });
-    const client = plan ? undefined : this.#clients.get(scope.provider);
-    const releasedCli = plan || client ? undefined : this.#releasedUsageCli(scope.provider);
+    const ownPlan = scope.provider === "opencode";
+    const client = plan || ownPlan ? undefined : this.#clients.get(scope.provider);
+    const releasedCli = plan || client || ownPlan ? undefined : this.#releasedUsageCli(scope.provider);
     const read = plan
       ? plan.pipe(
           Effect.map((limits) => normalizeAccountUsage(limits)),

@@ -40,6 +40,7 @@ const MAIN_LOG_PREFIXES = [
   "channel-routing",
   "signal-ingress",
   "drain-scheduler",
+  "usage-limit-gate",
   "linux-gpu",
 ] as const;
 
