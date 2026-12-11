@@ -57,7 +57,7 @@ const StoredKey = Schema.Struct({
 });
 
 export const readOpenCodeGoUsage = Effect.fn("OpenCode.readGoUsage")(function* (apiKey: string | null) {
-  const keys = apiKey ? [apiKey] : yield* readOwnKeys();
+  const keys = [...new Set([apiKey, ...(yield* readOwnKeys())].filter((key): key is string => Boolean(key)))];
   for (const key of keys) {
     const usage = yield* readGoUsage(key);
     if (usage) return usage;
@@ -81,7 +81,8 @@ const readOwnKeys = Effect.fn("OpenCode.readOwnKeys")(function* () {
   const consoleFileKey = consoleFile?.servedByConsole ? consoleFile.key.trim() : undefined;
   const databasePath = openCodeDatabasePath(env);
   const consoleKey = inlineAuth || !databasePath ? undefined : yield* readConsoleKey(databasePath);
-  return [...new Set([consoleKey, goKey, consoleFileKey].filter((key): key is string => Boolean(key)))];
+  const storedGoKey = inlineAuth ? null : yield* readOpenCodeStoredKey("opencode-go", env);
+  return [...new Set([storedGoKey, consoleKey, goKey, consoleFileKey].filter((key): key is string => Boolean(key)))];
 });
 
 const AuthFileEntries = Schema.Record(Schema.String, Schema.Unknown);
