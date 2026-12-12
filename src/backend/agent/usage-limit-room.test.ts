@@ -1,6 +1,6 @@
 import type { AccountUsage, AgentSummary } from "@openbot/contracts/ipc";
 import { Effect } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentProvider } from "../agent-client";
 import type { AgentStore } from "../agent-store";
 import { planRoomPercent, UsageLimitGate, UsageReadFailed } from "./usage-limit-gate";
@@ -38,7 +38,7 @@ function stands<T>(value: Partial<T>): value is T {
   return value !== null;
 }
 
-function setup(fakes: FakeAgent[], read: () => AccountUsage | null | "fail") {
+function setup(fakes: FakeAgent[], read: () => AccountUsage | null | "fail", delayMs = 0) {
   const calls: { reads: number; held: string[][] } = { reads: 0, held: [] };
   const agents = fakes.map((fake) => {
     const agent: Partial<AgentSummary> = fake;
@@ -59,7 +59,9 @@ function setup(fakes: FakeAgent[], read: () => AccountUsage | null | "fail") {
           const usage = read();
           return usage === "fail"
             ? Effect.fail(new UsageReadFailed({ cause: new Error("down") }))
-            : Effect.succeed(usage);
+            : delayMs > 0
+              ? Effect.succeed(usage).pipe(Effect.delay(delayMs))
+              : Effect.succeed(usage);
         }),
       held: (agentIds) =>
         Effect.sync(() => {
@@ -116,6 +118,32 @@ describe("the room check before a turn", () => {
     expect(await room(empty.gate, "a")).toBe(false);
     const missing = setup([cc("a")], () => null);
     expect(await room(missing.gate, "a")).toBe(false);
+  });
+
+  it("waits for a plan reading slowed by a 12-second name lookup", async () => {
+    vi.useFakeTimers();
+    try {
+      const { gate } = setup([cc("a")], () => weekly(98), 12_000);
+      const short = room(gate, "a");
+      await vi.advanceTimersByTimeAsync(13_000);
+      expect(await short).toBe(true);
+      expect(gate.mayDrain("a")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts the turn when a plan reading never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      const { gate } = setup([cc("a")], () => weekly(98), 120_000);
+      const short = room(gate, "a");
+      await vi.advanceTimersByTimeAsync(26_000);
+      expect(await short).toBe(false);
+      expect(gate.mayDrain("a")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reads a plan at most once every two minutes", async () => {

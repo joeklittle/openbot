@@ -45,7 +45,7 @@ const REFUSED_CREDENTIAL_HOLD_MAX_MS = 60 * 60_000;
 
 const MAX_TIMER_MS = 2_147_483_647;
 
-const RETURN_READ_TIMEOUT_MS = 10_000;
+const RETURN_READ_TIMEOUT_MS = 25_000;
 
 /** How old a plan reading may be and still order backups. */
 const STANDING_READ_MS = 15 * 60_000;
