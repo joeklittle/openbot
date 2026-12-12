@@ -16,7 +16,7 @@ import {
 
 const OPENCODE_GO_USAGE_URL = "https://opencode.ai/zen/go/v1/usage";
 
-const OPENCODE_GO_USAGE_TIMEOUT_MS = 10_000;
+const OPENCODE_GO_USAGE_TIMEOUT_MS = 20_000;
 const ROLLING_WINDOW_MINS = 300;
 const WEEKLY_WINDOW_MINS = 10_080;
 const MONTHLY_WINDOW_MINS = 43_200;

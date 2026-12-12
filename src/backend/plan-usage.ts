@@ -22,7 +22,7 @@ import {
   getString,
 } from "./protocol";
 
-const PLAN_USAGE_TIMEOUT_MS = 10_000;
+const PLAN_USAGE_TIMEOUT_MS = 20_000;
 const FIVE_HOURS_MINS = 300;
 const WEEK_MINS = 10_080;
 const MONTH_MINS = 43_200;
