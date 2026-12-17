@@ -1,7 +1,10 @@
 import { RequestError } from "@agentclientprotocol/sdk";
+import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
+import { retryWhileSettingsFileBusy } from "./acp-configuration";
 import { MISTRAL_ACP_FLAVOR } from "./acp-flavor";
 import { CONTINUE_CAUSES } from "./agent/turn-lifecycle";
+import { providerCall } from "./provider-client-effects";
 
 const vibeError = (details: string) => new RequestError(-32603, "Internal error", { details });
 
@@ -23,5 +26,37 @@ describe("Mistral Vibe transient failures", () => {
   it("leaves other failures to the shared classifier", () => {
     expect(MISTRAL_ACP_FLAVOR.failureCause?.(vibeError("Invalid tool arguments"), "", null) ?? null).toBeNull();
     expect(MISTRAL_ACP_FLAVOR.failureCause?.("refusal", "", null) ?? null).toBeNull();
+  });
+});
+
+describe("Mistral Vibe settings file", () => {
+  const busy = () => vibeError("Layer 'user-toml': cannot read config file at C:\\Users\\someone\\.vibe\\config.toml");
+  const open = (failures: number, error: () => Error) => {
+    let calls = 0;
+    const request = providerCall(async () => {
+      calls += 1;
+      if (calls <= failures) throw error();
+      return "opened";
+    });
+    return Effect.runPromiseExit(retryWhileSettingsFileBusy(request, MISTRAL_ACP_FLAVOR.settingsFileBusy)).then(
+      (exit) => ({ exit, calls }),
+    );
+  };
+
+  it("opens the session again while another session replaces the file", async () => {
+    const { exit, calls } = await open(2, busy);
+    expect(Exit.isSuccess(exit)).toBe(true);
+    expect(calls).toBe(3);
+  });
+
+  it("does not repeat any other failure", async () => {
+    const { exit, calls } = await open(1, () => vibeError("Session not found"));
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(calls).toBe(1);
+  });
+
+  it("repeats a refused setting change too", () => {
+    expect(MISTRAL_ACP_FLAVOR.configConflict?.(busy())).toBe(true);
+    expect(MISTRAL_ACP_FLAVOR.configConflict?.(vibeError("Invalid params"))).toBe(false);
   });
 });

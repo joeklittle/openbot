@@ -604,6 +604,24 @@ export class AcpConfiguration {
   }
 }
 
+const SETTINGS_FILE_BUSY_RETRIES = 12;
+const SETTINGS_FILE_BUSY_RETRY_MS = 250;
+
+/** Asks again while another process of the same agent replaces the settings file that both read. */
+export function retryWhileSettingsFileBusy<A>(
+  request: Effect.Effect<A, ProviderClientOperationError>,
+  busy: ((error: unknown) => boolean) | undefined,
+): Effect.Effect<A, ProviderClientOperationError> {
+  if (!busy) return request;
+  return request.pipe(
+    Effect.retry({
+      times: SETTINGS_FILE_BUSY_RETRIES,
+      while: (failure) => busy(failure.cause),
+      schedule: Schedule.spaced(SETTINGS_FILE_BUSY_RETRY_MS),
+    }),
+  );
+}
+
 const METHOD_NOT_FOUND = -32601;
 
 export function isMethodNotFound(error: unknown): boolean {

@@ -118,6 +118,7 @@ export interface AcpFlavor {
   sessionBusy?(error: unknown): boolean;
   sessionStillActive?(error: unknown): boolean;
   configConflict?(error: unknown): boolean;
+  settingsFileBusy?(error: unknown): boolean;
   staleSession?(error: unknown, sessionId: string): boolean;
   keepModelsOnRefreshFailure?: true;
   partialModelsAtStart?: true;
@@ -748,8 +749,18 @@ function vibeFailureCause(error: unknown): CauseCode | null {
   return VIBE_TRANSIENT_FAILURES.find(([pattern]) => pattern.test(text))?.[1] ?? null;
 }
 
+/**
+ * Every Vibe session has its own process, and they all share `~/.vibe/config.toml`. On Windows a read
+ * is refused while another session replaces that file. The file is readable again moments later.
+ */
+function vibeSettingsFileBusy(error: unknown): boolean {
+  return error instanceof RequestError && /\bcannot read config file\b/iu.test(errorText(error));
+}
+
 export const MISTRAL_ACP_FLAVOR: AcpFlavor = {
   failureCause: vibeFailureCause,
+  configConflict: vibeSettingsFileBusy,
+  settingsFileBusy: vibeSettingsFileBusy,
   sessionNotFound: (error, sessionId) =>
     error.code === -32602 ? isRecord(error.data) && error.data.session_id === sessionId : null,
   workspaceAsAdditionalDirectory: true,

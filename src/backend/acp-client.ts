@@ -45,6 +45,7 @@ import {
   type AcpModel,
   currentModelFromSessionSetup,
   modelsFromSessionSetup,
+  retryWhileSettingsFileBusy,
 } from "./acp-configuration";
 import { AcpConnection, type AcpConnectionOptions } from "./acp-connection";
 import {
@@ -4885,10 +4886,11 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
   });
 
   #boundSessionOpen<A>(
-    request: Effect.Effect<A, ProviderClientOperationError>,
+    opened: Effect.Effect<A, ProviderClientOperationError>,
     method: string,
     sessionTransport: AcpConnection | null,
   ) {
+    const request = retryWhileSettingsFileBusy(opened, this.#flavor.settingsFileBusy);
     if (!sessionTransport) return this.#whileProcessWrites(request, method);
     const limit = this.options.turnStallMs ?? ACP_TURN_STALL_MS;
     return Effect.raceFirst(
