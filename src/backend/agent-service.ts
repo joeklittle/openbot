@@ -274,7 +274,7 @@ import type { AgentDashboardPages } from "./agent/dashboard-page-tools";
 import type { AgentDashboard } from "./agent/dashboard-tools";
 import { requestPreview, type TagReferenceSource } from "./agent/delivery-content";
 import { DeltaBuffer } from "./agent/delta-buffer";
-import type { SectionTeammates } from "./agent/developer-instructions";
+import { listedSectionMembers, type SectionTeammates } from "./agent/developer-instructions";
 import { DrainScheduler } from "./agent/drain-scheduler";
 import { DuplicationGate, toAgentDuplicationFailed } from "./agent/duplication-gate";
 import type { AgentEmail, AgentEmailLinks } from "./agent/email-tool";
@@ -2967,11 +2967,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const index = layout.agentOrder.indexOf(id);
       return index === -1 ? Number.MAX_SAFE_INTEGER : index;
     };
-    const members = this.listAgents()
-      .filter((agent) => agent.id !== agentId && layout.agentAssignments[agent.id] === section.id)
-      .sort((a, b) => rank(a.id) - rank(b.id))
-      .slice(0, MAX_SECTION_TEAMMATES)
-      .map((agent) => ({ id: agent.id, name: agent.name, title: agent.title }));
+    const members = listedSectionMembers(
+      this.listAgents()
+        .filter((agent) => agent.id !== agentId && layout.agentAssignments[agent.id] === section.id)
+        .sort((a, b) => rank(a.id) - rank(b.id)),
+      MAX_SECTION_TEAMMATES,
+    ).map((agent) => ({ id: agent.id, name: agent.name, title: agent.title }));
     return members.length > 0 ? { name: section.name, members } : null;
   }
 

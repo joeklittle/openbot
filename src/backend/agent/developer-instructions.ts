@@ -270,6 +270,15 @@ export interface SectionTeammates {
   members: { id: string; name: string; title: string }[];
 }
 
+/**
+ * The section teammates to name to an agent. A section with more agents than the list holds gets no list: the first
+ * few by sidebar order would be an arbitrary part of it, sent again with every model request, and the agent finds a
+ * teammate with openbot.list_agents either way.
+ */
+export function listedSectionMembers<Member>(others: readonly Member[], max: number): Member[] {
+  return others.length > max ? [] : [...others];
+}
+
 export function tagSafe(json: string): string {
   return json.replaceAll("<", "\\u003c");
 }
